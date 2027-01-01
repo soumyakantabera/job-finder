@@ -194,7 +194,7 @@ function App() {
             <select id="sort" aria-label="Order" value={sort} onChange={e => setSort(e.target.value)}><option value="best">Best match</option><option value="new">Newest</option><option value="closes">Closing soon</option></select>
           </div>
           {groups.map(g => <Group key={`${tab}${group}${g.id}`} g={g} set={set} />)}
-          {data && !groups.length && <div className="box empty">{data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
+          {data && !groups.length && <div className="box empty">{tab === 'home' && data.runs.length === 1 && !data.runs[0].finished ? 'Reading the agencies for the first time. Ads appear here in a few minutes, while this page stays open.' : data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
           {tab === 'home' && data && <p className="foot">Home clears every {CLEAR_DAYS / 7} weeks. Next: {day(inLocal(clearing().next))}. Cleared ads stay under Refreshes.</p>}
           {!PREVIEW && groups.length > 0 && <button className="btn" onClick={() => download(groups.flatMap(g => g.jobs), `${tab}-${inDays(0)}`)}><Icon n="download" />Download these ads with full text</button>}
         </>}
