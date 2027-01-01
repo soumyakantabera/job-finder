@@ -42,9 +42,10 @@ export function advise(j: Job, cvs: ReadCv[]): Advice {
   const from = titleField(j), n = j.nlp, work = n?.topics ?? [], terms = [...work, ...(n?.tools ?? []), ...Object.keys(n?.lang ?? {})];
   const byTitle = work.length < 2, lang: CvLang = j.english ? 'en' : 'it';
   // "Impiegato amministrativo" says little, so there the duties decide.
-  const sure = j.roles.every(r => r === 'admin') && from === 'general' ? .35 : .6;
+  const sure = j.roles.every(r => r === 'admin') && from === 'general' ? .35 : (j.ai?.sure ?? 0) >= .5 ? .8 : .6; // the AI has already read the duties
   const sum = (l: string[]) => l.reduce((a, x) => a + weightOf(x), 0), total = sum(terms), workTotal = sum(work);
-  const base = (f: Field) => { const t = CLOSE[from][f]; return byTitle ? t : sure * t + (1 - sure) * sum(work.filter(x => fieldOf(x) === f)) / workTotal; };
+  const duties = (1 - sure) * Math.min(1, workTotal / 5); // two or three topics are not enough to overrule the title
+  const base = (f: Field) => { const t = CLOSE[from][f]; return byTitle ? t : (1 - duties) * t + duties * sum(work.filter(x => fieldOf(x) === f)) / workTotal; };
   const fit = (slot: Slot, cv?: ReadCv): Fit => {
     const [f, l] = slot.split('-') as [Field, CvLang], has = cv ? terms.filter(x => cv.terms.has(x)) : [], share = cv && !byTitle && terms.length > 3 ? sum(has) / total : null;
     return { slot, has, lacks: cv ? terms.filter(x => !cv.terms.has(x)) : [], share, score: (share === null ? base(f) : .6 * base(f) + .4 * share) * (l === lang ? 1 : .5) };
