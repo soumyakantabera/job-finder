@@ -69,3 +69,17 @@ test('copies show once, marked copy wins, agencies untouched', () => {
   const b = { title: 'Contabile', company: 'Rossi Srl', place: 'Milano' };
   assert.deepEqual(withoutCopies([{ ...b, id: '1', source: 'jooble', mark: null }, { ...b, id: '2', source: 'adzuna', mark: 'saved' }, { ...b, id: '3', source: 'adecco', mark: null }, { ...b, id: '4', source: 'adecco', mark: null }]).map(x => x.id), ['2', '3', '4']);
 });
+
+import { clearing, isInternship } from '../shared/keywords.ts';
+test('internships', () => {
+  const t = (title: string, contract = '') => isInternship({ title, contract });
+  for (const x of ['Internship Back Office Assicurativo Milano', 'Accounting Intern', 'STAGE - Operatore Back Office', 'Stage_Ufficio Liquidazione', 'Tirocinio extra-curriculare', 'Tax Trainee', 'tirocinante contabile']) assert.ok(t(x), x);
+  assert.ok(t('Impiegata/o amministrativa', 'Internship'));
+  for (const x of ['Internal Audit Specialist', 'Contabile junior', 'International Controller', 'Apprendista contabile', 'Addetto backstage']) assert.ok(!t(x), x);
+});
+test('Home clears every 14 days at 6:00', () => {
+  const c = (s: string) => { const { last, next } = clearing(new Date(s)), f = (d: Date) => `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}`; return `${f(last)} -> ${f(next)}`; };
+  assert.equal(c('2027-01-01T16:00'), '1/1 6 -> 1/15 6'); assert.equal(c('2027-01-15T05:59'), '1/1 6 -> 1/15 6'); assert.equal(c('2027-01-15T06:00'), '1/15 6 -> 1/29 6');
+  assert.equal(c('2027-04-09T06:30'), '4/9 6 -> 4/23 6'); // after the clocks change
+  assert.equal(c('2027-04-09T05:30'), '3/26 6 -> 4/9 6');
+});

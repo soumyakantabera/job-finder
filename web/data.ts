@@ -28,6 +28,9 @@ export async function load(): Promise<Data> {
   const [meta, jobs] = await Promise.all([file('meta.json'), file('jobs.json')]), m = own();
   return { ...meta, jobs: jobs.map((j: Job) => (j.id in m ? { ...j, mark: m[j.id] } : j)) };
 }
+export async function runAds(id: number): Promise<Job[]> {
+  return PREVIEW ? (await load()).jobs.filter(j => j.run === id) : api<Job[]>(`/api/run?id=${id}`);
+}
 export async function mark(id: string, m: string | null) {
   if (PREVIEW) store.set('marks', JSON.stringify({ ...own(), [id]: m })); else await api('/api/mark', { id, mark: m });
 }

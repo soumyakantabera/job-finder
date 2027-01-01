@@ -64,6 +64,15 @@ export const NOT = ['night auditor', 'document control', 'installation controlle
 export const RADIUS_KM = 50;
 // Applied jobs move from "Applied" to "Archive" after this many days. Nothing is deleted.
 export const ARCHIVE_DAYS = 30;
+// Home empties at 6:00 every CLEAR_DAYS days, counted from CLEAR_FROM. Cleared ads stay under Refreshes.
+export const CLEAR_DAYS = 14;
+export const CLEAR_FROM = '2027-01-01';
+export function clearing(now = new Date()) {
+  const [y, m, d] = CLEAR_FROM.split('-').map(Number), at = (n: number) => new Date(y, m - 1, d + n * CLEAR_DAYS, 6);
+  let n = Math.floor((now.getTime() - at(0).getTime()) / (CLEAR_DAYS * 864e5)) + 1;
+  while (at(n) > now) n--;
+  return { last: at(n), next: at(n + 1) };
+}
 export const CITIES = [
   { id: 'milano', name: 'Milan', it: 'Milano', lat: 45.4642, lon: 9.19 },
   { id: 'bergamo', name: 'Bergamo', it: 'Bergamo', lat: 45.6983, lon: 9.6773 },
@@ -77,7 +86,7 @@ export const SOURCES: Record<string, string> = {
   synergie: 'Synergie', michaelpage: 'Michael Page', hays: 'Hays', jooble: 'Jooble', adzuna: 'Adzuna',
 };
 
-export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn'>;
+export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn' | 'run'>;
 export type Job = {
   id: string; source: string; url: string; title: string; company: string; place: string;
   lat: number | null; lon: number | null; approx: boolean;
@@ -85,7 +94,7 @@ export type Job = {
   pay: string; contract: string; posted: string | null; closes: string | null;
   junior: boolean; senior: boolean; protectedOnly: boolean; years: number | null;
   fluentItalian: boolean; english: boolean;
-  firstSeen: string; isNew: boolean; closedOn: string | null; mark: string | null; markedOn: string | null;
+  firstSeen: string; isNew: boolean; closedOn: string | null; mark: string | null; markedOn: string | null; run: number;
 };
 
 /** Search engines repeat each other. Keeps the first copy of the same title, company and town, or the copy you marked. */
@@ -95,3 +104,5 @@ export function withoutCopies<T extends Pick<Job, 'id' | 'source' | 'title' | 'c
   for (const j of jobs) if (engine(j)) { const k = key(j), old = seen.get(k); if (!old || (!old.mark && j.mark)) seen.set(k, j); }
   return jobs.filter(j => !engine(j) || j.mark || seen.get(key(j)) === j);
 }
+
+export const isInternship = (j: Pick<Job, 'title' | 'contract'>) => /internship/i.test(j.contract) || /\b(stage|stages|stagista|stagisti|tirocini\w*|tirocinant\w*|intern|interns|internship|trainee)\b/i.test(j.title.replace(/_/g, ' '));

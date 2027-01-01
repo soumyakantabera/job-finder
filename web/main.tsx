@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ARCHIVE_DAYS, CITIES, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
-import { load, mark, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
+import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
+import { load, mark, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
 import { Icon, type IconName } from './icon';
 import './style.css';
 
@@ -12,19 +12,20 @@ const old = (j: Job) => !!j.markedOn && j.markedOn < inDays(-ARCHIVE_DAYS);
 // Your own lists ignore the filters, so a job you marked never seems to be missing.
 const OWN: Tab[] = ['saved', 'applied', 'archive', 'skipped'];
 const inTab: Record<string, (j: Job) => boolean> = {
-  home: j => !j.mark && !j.closedOn, // any mark, or closing, takes an ad off the home screen
-  closed: j => !!j.closedOn && !j.mark,
+  home: j => !j.mark && !j.closedOn && new Date(j.firstSeen) >= clearing().last, // a mark, closing, or the two-week clearing takes an ad off Home
+  closed: j => !!j.closedOn && j.closedOn >= inDays(-60) && !j.mark,
   saved: j => j.mark === 'saved', applied: j => j.mark === 'applied' && !old(j), archive: j => j.mark === 'applied' && old(j), skipped: j => j.mark === 'skipped',
 };
 const EMPTY: Record<string, string> = {
-  home: 'Nothing left to check with these filters. Tick another city or role, or untick a “Hide” box.',
+  home: 'Nothing left to check with these filters. Tick another city or role, or untick a “Hide” box. Older ads are under Refreshes.',
   saved: 'Press Save on an ad to keep it here.', applied: `Press Applied on an ad after you send your CV. After ${ARCHIVE_DAYS} days it moves to Archive.`, archive: `Jobs you applied to more than ${ARCHIVE_DAYS} days ago move here, grouped by month, with their full text.`, skipped: 'Ads you skip go here.', closed: 'Ads that close stay here with their full text.',
 };
 const pad = (n: number) => String(n).padStart(2, '0');
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const inLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const score = (j: Job) => (j.isNew ? 3 : 0) + (j.junior ? 4 : 0) + (j.posted && j.posted >= inDays(-7) ? 2 : 0) - ((j.years ?? 0) >= 2 ? 3 : 0) - (j.fluentItalian ? 1 : 0) - (j.senior ? 6 : 0);
+const score = (j: Job) => (j.isNew ? 3 : 0) + (j.junior && !isInternship(j) ? 4 : 0) + (j.posted && j.posted >= inDays(-7) ? 2 : 0) - ((j.years ?? 0) >= 2 ? 3 : 0) - (j.fluentItalian ? 1 : 0) - (j.senior ? 6 : 0);
 const closest = (j: Job) => Object.entries(j.near).sort((a, b) => a[1] - b[1])[0];
 
 function kept<T>(key: string, start: T) {
@@ -43,12 +44,12 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
   return (
     <li className="job">
       <div><h3><a href={j.url} target="_blank" rel="noopener noreferrer">{j.title}</a></h3>
-        {j.isNew && <span className="tag new">New</span>}{j.junior && <span className="tag ok">Junior</span>}{j.english && <span className="tag">English ad</span>}
+        {j.isNew && <span className="tag new">New</span>}{isInternship(j) ? <span className="tag intern">Internship</span> : j.junior && <span className="tag ok">Junior</span>}{j.english && <span className="tag">English ad</span>}
         {(j.years ?? 0) >= 2 && <span className="tag warn">{j.years}+ years</span>}{j.fluentItalian && <span className="tag warn">Strong Italian</span>}{j.senior && <span className="tag warn">Senior</span>}{j.protectedOnly && <span className="tag warn">L. 68/99 only</span>}
       </div>
       <div className="meta">
         <b>{j.place || 'Place not clear'}</b>{city && c[1] > 0 && !j.place.startsWith(city.it) && <span>{j.approx ? 'about ' : ''}{c[1]} km from {city.name}</span>}
-        {j.pay && <b>{j.pay}</b>}{j.company && <b>{j.company}</b>}{j.source === 'adzuna' ? <a className="adzuna" href="https://www.adzuna.it" target="_blank" rel="noopener noreferrer">Jobs by Adzuna</a> : <span>{SOURCES[j.source]}</span>}{j.contract && <span>{j.contract}</span>}
+        {j.pay && <b>{j.pay}</b>}{j.company && <b>{j.company}</b>}{j.source === 'adzuna' ? <a className="adzuna" href="https://www.adzuna.it" target="_blank" rel="noopener noreferrer">Jobs by Adzuna</a> : <span>{SOURCES[j.source]}</span>}{j.contract && !(isInternship(j) && j.contract === 'Internship') && <span>{j.contract}</span>}
         {j.posted && <span>posted {day(j.posted)}</span>}
         {j.mark === 'applied' && j.markedOn && <b>applied {day(j.markedOn)}</b>}
         {j.closedOn ? <span>closed {day(j.closedOn)}</span> : j.closes && <span className={j.closes <= inDays(3) ? 'soon' : ''}>closes {day(j.closes)}</span>}
@@ -70,14 +71,14 @@ function Group({ g, set }: { g: Section; set(id: string, m: string | null): void
 }
 
 const Opt = ({ on, flip: f, n, children }: { on: boolean; flip(): void; n?: number; children: ReactNode }) =>
-  <label className="opt"><input type="checkbox" checked={on} onChange={f} /><span>{children}</span>{n !== undefined && <em>{n}</em>}</label>;
+  <label className="opt"><input type="checkbox" checked={!!on} onChange={f} /><span>{children}</span>{n !== undefined && <em>{n}</em>}</label>;
 
 function App() {
-  const [data, setData] = useState<Data | null>(null), [err, setErr] = useState(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
+  const [data, setData] = useState<Data | null>(null), [backup, setBackup] = useState<{ id: number; jobs: Job[] } | null>(null), [err, setErr] = useState(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
   const [tab, setTab] = useState<Tab>('home'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
   const [cities, setCities] = kept('cities', CITIES.map(c => c.id) as string[]), [roles, setRoles] = kept('roles', USUAL), [agencies, setAgencies] = kept('sources', Object.keys(SOURCES));
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
-  const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true });
+  const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true, intern: false });
   const loop = useRef(false), [undo, setUndo] = useState<{ id: string; title: string; was: string | null; now: string | null } | null>(null);
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(t); }, [undo]);
 
@@ -103,7 +104,7 @@ function App() {
 
   const base = useMemo(() => { // all filters except city, role and agency
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (data?.jobs ?? []).filter(j => !(hide.senior && j.senior) && !(hide.protectedOnly && j.protectedOnly) && !(hide.years && (j.years ?? 0) >= 2)
+    return (data?.jobs ?? []).filter(j => !(hide.senior && j.senior) && !(hide.protectedOnly && j.protectedOnly) && !(hide.years && (j.years ?? 0) >= 2) && !(hide.intern && isInternship(j))
       && words.every(w => `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase().includes(w)));
   }, [data, q, hide]);
   const okCity = (j: Job) => (j.lat === null ? !hide.unclear : cities.some(c => c in j.near)), okRole = (j: Job) => j.roles.some(r => roles.includes(r)), okAgency = (j: Job) => agencies.includes(j.source);
@@ -121,8 +122,8 @@ function App() {
       const take = (x: Omit<Section, 'jobs'>, ok: (j: Job) => boolean, most = Infinity) => { const jobs = list.filter(ok).slice(0, most), ids = new Set(jobs.map(j => j.id)); list = list.filter(j => !ids.has(j.id)); if (jobs.length || x.none) smart.push({ ...x, jobs }); };
       take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
       take({ id: 'closing', name: 'Closing soon', hint: 'in the next 3 days', icon: 'history' }, j => !!j.closes && j.closes <= inDays(3));
-      const best = [...list].sort((a, b) => score(b) - score(a)).filter(j => j.junior && (j.years ?? 0) < 2 && !j.fluentItalian).slice(0, 20).map(j => j.id);
-      take({ id: 'best', name: 'Best for you', hint: 'junior, under 2 years asked', icon: 'check' }, j => best.includes(j.id));
+      const best = [...list].sort((a, b) => score(b) - score(a)).filter(j => j.junior && !isInternship(j) && (j.years ?? 0) < 2 && !j.fluentItalian).slice(0, 20).map(j => j.id);
+      take({ id: 'best', name: 'Best for you', hint: 'junior jobs, no internships, under 2 years asked', icon: 'check' }, j => best.includes(j.id));
     }
     if (tab === 'archive') {
       const months = [...new Set(list.map(j => j.markedOn!.slice(0, 7)))].sort().reverse();
@@ -134,20 +135,24 @@ function App() {
     return [...smart, ...names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length)];
   }, [data, q, base, tab, cities, roles, agencies, hide, sort, group]);
 
-  const jobs = useRef<Job[]>([]); jobs.current = data?.jobs ?? [];
+  const jobs = useRef<Job[]>([]); jobs.current = [...(data?.jobs ?? []), ...(backup?.jobs ?? [])];
   const set = useCallback((id: string, m: string | null, again = true) => {
     const j = jobs.current.find(x => x.id === id);
     if (!j) return;
     const was = j.mark, on = j.markedOn;
-    const put = (v: string | null, d: string | null) => setData(x => x && { ...x, jobs: x.jobs.map(y => (y.id === id ? { ...y, mark: v, markedOn: d } : y)) });
+    const put = (v: string | null, d: string | null) => {
+      const now = { ...j, mark: v, markedOn: d }, swap = (l: Job[]) => l.map(y => (y.id === id ? now : y));
+      setData(x => x && { ...x, jobs: x.jobs.some(y => y.id === id) ? swap(x.jobs) : [...x.jobs, now] });
+      setBackup(x => x && { ...x, jobs: swap(x.jobs) });
+    };
     put(m, m ? inDays(0) : null); setUndo(again ? { id, title: j.title, was, now: m } : null);
     mark(id, m).catch(e => { put(was, on); setUndo(null); setErr(`Not saved: ${e.message}`); });
   }, []);
-  const download = async () => {
+  const download = async (list: Job[], name: string) => {
     try {
-      const list = groups.flatMap(g => g.jobs), t = await texts(list.map(j => j.id));
+      const t = await texts(list.map(j => j.id));
       const url = URL.createObjectURL(new Blob([JSON.stringify(list.map(j => ({ title: j.title, company: j.company, source: SOURCES[j.source], place: j.place, pay: j.pay, contract: j.contract, posted: j.posted, closes: j.closes, closed: j.closedOn, mark: j.mark, markedOn: j.markedOn, url: j.url, text: t[j.id] })), null, 1)], { type: 'application/json' }));
-      Object.assign(document.createElement('a'), { href: url, download: `ads-${tab}-${inDays(0)}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      Object.assign(document.createElement('a'), { href: url, download: `ads-${name}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (e) { setErr(`Not downloaded: ${(e as Error).message}`); }
   };
 
@@ -174,11 +179,11 @@ function App() {
         <h2>Sources</h2>
         {Object.entries(SOURCES).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && j.source === id).length}>{n}</Opt>)}
         <h2>Hide</h2>
-        {([['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}
+        {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}
       </details>}
       <main>
         {err && <p className="note err" role="alert">{err}</p>}
-        {tab === 'indeed' ? <Indeed cities={cities} roles={roles} /> : tab === 'history' ? <History data={data} /> : <>
+        {tab === 'indeed' ? <Indeed cities={cities} roles={roles} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
           <div className="bar">
             <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
             <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>
@@ -186,7 +191,8 @@ function App() {
           </div>
           {groups.map(g => <Group key={`${tab}${group}${g.id}`} g={g} set={set} />)}
           {data && !groups.length && <div className="box empty">{data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
-          {!PREVIEW && groups.length > 0 && <button className="btn" onClick={download}><Icon n="download" />Download these ads with full text</button>}
+          {tab === 'home' && data && <p className="foot">Home clears every {CLEAR_DAYS / 7} weeks. Next: {day(inLocal(clearing().next))}. Cleared ads stay under Refreshes.</p>}
+          {!PREVIEW && groups.length > 0 && <button className="btn" onClick={() => download(groups.flatMap(g => g.jobs), `${tab}-${inDays(0)}`)}><Icon n="download" />Download these ads with full text</button>}
         </>}
       </main>
     </div>
@@ -205,14 +211,23 @@ function Indeed({ cities, roles }: { cities: string[]; roles: string[] }) {
   </>;
 }
 
-function History({ data }: { data: Data | null }) {
-  const bad = data?.feeds.filter(f => f.error) ?? [];
+type Backup = { id: number; jobs: Job[] } | null;
+function History({ data, backup, setBackup, set, download, fail }: { data: Data | null; backup: Backup; setBackup(b: Backup): void; set(id: string, m: string | null): void; download(l: Job[], name: string): void; fail(m: string): void }) {
+  const [busy, setBusy] = useState(0), bad = data?.feeds.filter(f => f.error) ?? [], last = clearing().last;
+  const open = (id: number) => { if (backup?.id === id) return setBackup(null); setBusy(id); runAds(id).then(jobs => setBackup({ id, jobs }), e => fail(`Backup not loaded: ${e.message}`)).finally(() => setBusy(0)); };
   return <>
-    <p className="note">The site refreshes by itself once a day, from 6:00 Italian time. Every ad is kept, also after it closes.</p>
+    <p className="note">The site refreshes once a day, from 6:00 Italian time. Every {CLEAR_DAYS / 7} weeks Home is emptied. Every ad stays here, under the date it was found, with its full text.</p>
     {bad.map(f => <p key={f.source} className="note err">{SOURCES[f.source]}: {f.error}. Its ads may be out of date.</p>)}
     {data?.noKey.map(s => <p key={s} className="note">{SOURCES[s]} is off because it has no key yet. The README shows how to add one.</p>)}
-    <div className="box"><table><thead><tr><th>Started</th><th>How</th><th>New ads</th><th>Closed</th></tr></thead><tbody>{data?.runs.map(r =>
-      <tr key={r.id}><td>{time(r.started)}</td><td>{r.kind === 'daily' ? 'Daily' : 'Button'}</td><td>{r.finished ? r.added : 'Running'}</td><td>{r.closed ?? ''}</td></tr>)}</tbody></table></div>
+    {data?.runs.map(r => {
+      const on = backup?.id === r.id, when = new Date(r.started).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const groups = on ? ROLES.map(x => ({ id: x.id, name: x.name, jobs: backup.jobs.filter(j => j.roles[0] === x.id) })).filter(g => g.jobs.length) : [];
+      return <section key={r.id} className="run"><div className="box"><header><h2>{when}</h2><span className="hint">{r.finished ? `${r.added} new, ${r.closed} closed` : 'Running'}, {r.kind === 'daily' ? 'daily refresh' : 'Refresh button'}{new Date(r.started) < last ? ', cleared from Home' : ''}</span>
+        {(r.added !== 0) && <button className="btn small" aria-expanded={on} disabled={!!busy} onClick={() => open(r.id)}><Icon n={on ? 'hide' : 'closed'} />{busy === r.id ? 'Loading…' : on ? 'Close' : 'Open ads'}</button>}</header></div>
+        {on && <div className="inside">{!PREVIEW && <p><button className="btn" onClick={() => download(backup.jobs, r.started.slice(0, 10))}><Icon n="download" />Download this refresh with full text</button></p>}
+          {groups.map(g => <Group key={g.id} g={g} set={set} />)}{!groups.length && <div className="box empty">No ads here.</div>}</div>}
+      </section>;
+    })}
   </>;
 }
 
