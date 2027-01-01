@@ -164,5 +164,6 @@ test('a CV goes to the right place by itself', () => {
 test('AI category', () => {
   const row = (ai: any) => toAd({ data: { roles: ['control', 'credit'] }, run: 1, first_seen: '2027-01-01', ai });
   assert.deepEqual(row({ role: 'credit', sure: .9 }).roles, ['credit']); assert.deepEqual(row({ role: 'hr', sure: .3 }).roles, ['control', 'credit']); assert.deepEqual(row(null).roles, ['control', 'credit']);
+  const b = row({ role: 'credit', sure: .9, entry: .9, italian: .9 }); assert.deepEqual([b.beginner, b.fluentItalian], [true, true]);
   const o = row({ role: 'none', sure: .8 }); assert.deepEqual([o.other, o.roles], [true, ['control', 'credit']]);
 });

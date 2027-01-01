@@ -32,7 +32,7 @@ const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n)
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const inLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const score = (j: Job) => (j.isNew ? 3 : 0) + (j.junior && !isInternship(j) ? 4 : 0) + ({ none: 3, short: 2, plus: 1, some: -1, years: 0 }[j.nlp?.exp ?? 'years']) + (j.posted && j.posted >= inDays(-7) ? 2 : 0) - ((j.years ?? 0) >= 2 ? 3 : 0) - (j.fluentItalian ? 1 : 0) - (j.senior ? 6 : 0);
+const score = (j: Job) => (j.isNew ? 3 : 0) + (j.junior && !isInternship(j) ? 4 : 0) + ({ none: 3, short: 2, plus: 1, some: -1, years: 0 }[j.nlp?.exp ?? 'years']) + (j.beginner ? 2 : 0) + (j.posted && j.posted >= inDays(-7) ? 2 : 0) - ((j.years ?? 0) >= 2 ? 3 : 0) - (j.fluentItalian ? 1 : 0) - (j.senior ? 6 : 0);
 const closest = (j: Job) => Object.entries(j.near).sort((a, b) => a[1] - b[1])[0];
 
 function kept<T>(key: string, start: T) {
@@ -43,6 +43,8 @@ function kept<T>(key: string, start: T) {
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter(y => y !== x) : [...list, x]);
 const USUAL = ROLES.filter(r => r.on).map(r => r.id);
 
+type Seen = Exp | 'open' | 'unknown';
+const SEEN: Record<Seen, string> = { none: EXP_NAME.none, open: 'Good for beginners (AI)', short: EXP_NAME.short, plus: EXP_NAME.plus, some: EXP_NAME.some, years: EXP_NAME.years, unknown: EXP_NAME.unknown };
 const QUICK = ['Remote or hybrid', 'Part time', 'Temporary cover'];
 const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | null): void }) {
   const [text, setText] = useState<string | null>(null), [open, setOpen] = useState(false), [copied, setCopied] = useState('');
@@ -53,7 +55,7 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
     <li className="job">
       <div><h3><a href={j.url} target="_blank" rel="noopener noreferrer">{j.title}</a></h3>
         {j.isNew && <span className="tag new">New</span>}{isInternship(j) ? <span className="tag intern">Internship</span> : j.junior && <span className="tag ok">Junior</span>}{j.english && <span className="tag">English ad</span>}
-        {j.nlp?.exp === 'none' && !isInternship(j) && <span className="tag new">No experience needed</span>}{j.nlp?.exp === 'short' && !isInternship(j) && <span className="tag ok">Short experience</span>}{(j.years ?? 0) >= 1 && <span className={j.years! >= 2 ? 'tag warn' : 'tag'}>{j.years}+ {j.years === 1 ? 'year' : 'years'}</span>}{j.nlp?.exp === 'some' && <span className="tag">Experience asked</span>}{j.fluentItalian && <span className="tag warn">Strong Italian</span>}{j.senior && <span className="tag warn">Senior</span>}{j.protectedOnly && <span className="tag warn">L. 68/99 only</span>}
+        {j.nlp?.exp === 'none' && !isInternship(j) && <span className="tag new">No experience needed</span>}{j.beginner && !isInternship(j) && <span className="tag new">Good for beginners</span>}{j.nlp?.exp === 'short' && !isInternship(j) && <span className="tag ok">Short experience</span>}{(j.years ?? 0) >= 1 && <span className={j.years! >= 2 ? 'tag warn' : 'tag'}>{j.years}+ {j.years === 1 ? 'year' : 'years'}</span>}{j.nlp?.exp === 'some' && <span className="tag">Experience asked</span>}{j.fluentItalian && <span className="tag warn">Strong Italian</span>}{j.senior && <span className="tag warn">Senior</span>}{j.protectedOnly && <span className="tag warn">L. 68/99 only</span>}
       </div>
       <div className="meta">
         <b>{j.place || 'Place not clear'}</b>{city && c[1] > 0 && !j.place.startsWith(city.it) && <span>{j.approx ? 'about ' : ''}{c[1]} km from {city.name}</span>}
@@ -157,7 +159,7 @@ function App() {
       && !((hide.other ?? true) && j.other)
       && words.every(w => `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase().includes(w)));
   }, [data, q, hide]);
-  const expOf = (j: Job): Exp | 'unknown' => j.nlp?.exp ?? 'unknown', skillsOf = (j: Job) => [...Object.keys(j.nlp?.lang ?? {}), ...(j.nlp?.tools ?? []), ...(j.nlp?.topics ?? []), ...(j.nlp?.facts ?? [])];
+  const expOf = (j: Job): Seen => j.nlp?.exp ?? (j.beginner ? 'open' : 'unknown'), skillsOf = (j: Job) => [...Object.keys(j.nlp?.lang ?? {}), ...(j.nlp?.tools ?? []), ...(j.nlp?.topics ?? []), ...(j.nlp?.facts ?? [])];
   const okSkill = (j: Job) => skills.every(s => skillsOf(j).includes(s)), okExp = (j: Job) => !exps.length || exps.includes(expOf(j)), okSend = (j: Job) => !sends.length || sends.includes(info.of(j).best.slot), okText = (j: Job) => okSkill(j) && okExp(j) && okSend(j);
   // In every group, nothing ticked means everything. Roles under "Other fields" show only when ticked.
   const shownRoles = roles.length ? roles : USUAL;
@@ -207,7 +209,7 @@ function App() {
       const t: Record<string, string> = {};
       for (let i = 0; i < list.length; i += 100) { step?.(i); Object.assign(t, await texts(list.slice(i, i + 100).map(j => j.id))); }
       const ads = list.map(j => ({ title: j.title, company: j.company, source: SOURCES[j.source], roles: j.roles.map(r => ROLES.find(x => x.id === r)?.name), place: j.place, kmFrom: Object.fromEntries(Object.entries(j.near).map(([c, km]) => [CITIES.find(x => x.id === c)?.name, km])),
-        pay: j.pay, contract: j.contract, internship: isInternship(j), junior: j.junior, yearsAsked: j.years, experience: EXP_NAME[expOf(j)], languages: j.nlp?.lang ?? {}, topics: j.nlp?.topics ?? [], facts: j.nlp?.facts ?? [], cvToSend: slotName(info.of(j).best.slot), tools: j.nlp?.tools ?? [], strongItalian: j.fluentItalian, found: inLocal(new Date(j.firstSeen)), posted: j.posted, closes: j.closes, closed: j.closedOn,
+        pay: j.pay, contract: j.contract, internship: isInternship(j), junior: j.junior, yearsAsked: j.years, experience: SEEN[expOf(j)], languages: j.nlp?.lang ?? {}, topics: j.nlp?.topics ?? [], facts: j.nlp?.facts ?? [], cvToSend: slotName(info.of(j).best.slot), tools: j.nlp?.tools ?? [], strongItalian: j.fluentItalian, found: inLocal(new Date(j.firstSeen)), posted: j.posted, closes: j.closes, closed: j.closedOn,
         status: j.mark ? `${j.mark[0].toUpperCase()}${j.mark.slice(1)}` : '', statusDate: j.markedOn, url: j.url, text: t[j.id] ?? '' }));
       const url = URL.createObjectURL(new Blob([JSON.stringify({ ...about, exported: inLocal(new Date()), count: ads.length, ads }, null, 1)], { type: 'application/json' }));
       Object.assign(document.createElement('a'), { href: url, download: `jobs-${name}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -226,7 +228,7 @@ function App() {
   const picked: [string, () => void][] = tab === 'indeed' ? [] : [
     ...cities.map(c => [CITIES.find(x => x.id === c)?.name ?? c, () => setCities(flip(cities, c))] as [string, () => void]),
     ...roles.map(x => [ROLES.find(y => y.id === x)?.name ?? x, () => setRoles(flip(roles, x))] as [string, () => void]),
-    ...exps.map(x => [EXP_NAME[x as Exp], () => setExps(flip(exps, x))] as [string, () => void]),
+    ...exps.map(x => [SEEN[x as Seen], () => setExps(flip(exps, x))] as [string, () => void]),
     ...sends.map(x => [`CV: ${slotName(x)}`, () => setSends(flip(sends, x))] as [string, () => void]),
     ...skills.map(x => [x, () => setSkills(flip(skills, x))] as [string, () => void]),
     ...agencies.map(x => [SOURCES[x], () => setAgencies(flip(agencies, x))] as [string, () => void]),
@@ -252,7 +254,7 @@ function App() {
         <Facet name="Other fields" hint="shown only when ticked">{fields(false)}</Facet>
         {tab !== 'indeed' && <>
           <Facet name="Experience" on={exps.length} clear={() => setExps([])}>
-            {(Object.keys(EXP_NAME) as (Exp | 'unknown')[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && okSend(j) && expOf(j) === e).length}>{EXP_NAME[e]}</Opt>)}</Facet>
+            {(Object.keys(SEEN) as Seen[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && okSend(j) && expOf(j) === e).length}>{SEEN[e]}</Opt>)}</Facet>
           <Facet name="CV to send" on={sends.length} clear={() => setSends([])}>
             {SLOTS.map(x => <Opt key={x} on={sends.includes(x)} flip={() => setSends(flip(sends, x))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && okExp(j) && info.of(j).best.slot === x).length}>{slotName(x)}</Opt>)}</Facet>
           {wants('Work topics', TOPICS.map(t => t.name), 6)}

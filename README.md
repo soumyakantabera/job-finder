@@ -48,6 +48,8 @@ The database `job-finder` already exists in your account.
 - **For your CV:** "Copy ad for CV" copies one ad. "Download these ads with full text" saves the ads you are looking at as a JSON file.
 - **Fetching:** only pages that each site's robots.txt allows, one request at a time per site, with a pause when a site asks for one. Check the agencies' terms before you share the site with others.
 
+AI: after each refresh Workers AI (clef-flash, free up to 10,000 neurons a day) reads every new ad and answers three questions: kind of work, open to beginners, fluent Italian asked. When it is at least 50% sure, its category replaces the keyword one. See `worker/ai.ts`.
+
 CVs: under Profile you upload up to 8 CVs (general, data, finance, accounting, each in Italian and English). Cloudflare's free converter turns PDF and Word files into text, which stays in your D1 database. `shared/topics.ts` finds the same topics in ads and CVs in both languages, and `shared/cv.ts` picks the CV to send. Ads with little text are judged by their title.
 
 ## Change things
