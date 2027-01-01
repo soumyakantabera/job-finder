@@ -47,9 +47,9 @@ async function answer(req: Request, env: Env): Promise<Response> {
 
     const today = new Date().toISOString().slice(0, 10), after = Number(searchParams.get('after')) || 0;
     if (pathname === '/api/jobs' && req.method === 'GET') {
-      // Nothing is ever deleted. This list holds what the tabs need: marked ads, recent open ads, and ads closed in the last 60 days.
+      // Nothing is ever deleted. This list holds what the tabs need: marked ads and recent open ads.
       const days = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
-      return sendAds(env.DB.prepare(adsPage('m.mark IS NOT NULL OR j.closed_on >= ?3 OR (j.closed_on IS NULL AND j.first_seen >= ?4)')).bind(today, after, days(60).slice(0, 10), days(CLEAR_DAYS + 1)));
+      return sendAds(env.DB.prepare(adsPage('m.mark IS NOT NULL OR (j.closed_on IS NULL AND (j.closes IS NULL OR j.closes >= ?1) AND j.first_seen >= ?3)')).bind(today, after, days(CLEAR_DAYS + 1)));
     }
     if (pathname === '/api/run' && req.method === 'GET') // everything one refresh found, also closed and cleared ads
       return sendAds(env.DB.prepare(adsPage('j.run = ?3')).bind(today, after, Number(searchParams.get('id')) || 0));

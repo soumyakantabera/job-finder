@@ -12,20 +12,20 @@ import './style.css';
 
 const CvInfo = createContext<{ read: ReadCv[]; of(j: Job): Advice; fail(e: unknown): void }>({ read: [], of: j => advise(j, []), fail() {} });
 
-type Tab = 'home' | 'saved' | 'applied' | 'archive' | 'skipped' | 'closed' | 'indeed' | 'history' | 'profile';
-const TABS: [Tab, string][] = [['home', 'Home'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['closed', 'Closed'], ['indeed', 'Indeed'], ['history', 'Refreshes'], ['profile', 'Profile']];
-const TAB_ICON: Record<Tab, IconName> = { home: 'home', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', closed: 'history', indeed: 'search', history: 'refresh', profile: 'user' };
+type Tab = 'home' | 'new' | 'best' | 'saved' | 'applied' | 'archive' | 'skipped' | 'indeed' | 'history' | 'profile';
+const TABS: [Tab, string][] = [['home', 'Home'], ['new', 'New'], ['best', 'Best for you'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['indeed', 'Indeed'], ['history', 'Refreshes'], ['profile', 'Profile']];
+const TAB_ICON: Record<Tab, IconName> = { home: 'home', new: 'star', best: 'check', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', indeed: 'search', history: 'refresh', profile: 'user' };
 const old = (j: Job) => !!j.markedOn && j.markedOn < inDays(-ARCHIVE_DAYS);
 // Your own lists ignore the filters, so a job you marked never seems to be missing.
 const OWN: Tab[] = ['saved', 'applied', 'archive', 'skipped'];
 const inTab: Record<string, (j: Job) => boolean> = {
+  new: j => inTab.home(j) && j.isNew, best: j => inTab.home(j) && isBest(j),
   home: j => !j.mark && !j.closedOn && new Date(j.firstSeen) >= clearing().last, // a mark, closing, or the two-week clearing takes an ad off Home
-  closed: j => !!j.closedOn && j.closedOn >= inDays(-60) && !j.mark,
-  saved: j => j.mark === 'saved', applied: j => j.mark === 'applied' && !old(j), archive: j => j.mark === 'applied' && old(j), skipped: j => j.mark === 'skipped',
+  saved: j => j.mark === 'saved' && !j.closedOn, applied: j => j.mark === 'applied' && !old(j), archive: j => j.mark === 'applied' && old(j), skipped: j => j.mark === 'skipped' && !j.closedOn,
 };
 const EMPTY: Record<string, string> = {
   home: 'No ads match these filters. Press Clear all to see everything again. Older ads are under Refreshes.',
-  saved: 'Press Save on an ad to keep it here.', applied: `Press Applied on an ad after you send your CV. After ${ARCHIVE_DAYS} days it moves to Archive.`, archive: `Jobs you applied to more than ${ARCHIVE_DAYS} days ago move here, grouped by month, with their full text.`, skipped: 'Ads you skip go here.', closed: 'Ads that close stay here with their full text.',
+  saved: 'Press Save on an ad to keep it here.', applied: `Press Applied on an ad after you send your CV. After ${ARCHIVE_DAYS} days it moves to Archive.`, archive: `Jobs you applied to more than ${ARCHIVE_DAYS} days ago move here, grouped by month, with their full text.`, skipped: 'Ads you skip go here.', new: 'Nothing new with these filters. The next refresh is from 6:00, or press Refresh.', best: 'No ads fit right now. Clear the filters, or look at Home.',
 };
 const pad = (n: number) => String(n).padStart(2, '0');
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -33,6 +33,8 @@ const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateS
 const inLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const score = (j: Job) => (j.isNew ? 3 : 0) + (j.junior && !isInternship(j) ? 4 : 0) + ({ none: 3, short: 2, plus: 1, some: -1, years: 0 }[j.nlp?.exp ?? 'years']) + (j.beginner ? 2 : 0) + (j.posted && j.posted >= inDays(-7) ? 2 : 0) - ((j.years ?? 0) >= 2 ? 3 : 0) - (j.fluentItalian ? 1 : 0) - (j.senior ? 6 : 0);
+/** Junior work you can start now: little or no experience asked, no internship, no fluent Italian. */
+const isBest = (j: Job) => (j.junior || !!j.beginner || j.nlp?.exp === 'none' || j.nlp?.exp === 'short') && !isInternship(j) && !j.senior && (j.years ?? 0) < 2 && !j.fluentItalian;
 const closest = (j: Job) => Object.entries(j.near).sort((a, b) => a[1] - b[1])[0];
 
 function kept<T>(key: string, start: T) {
@@ -73,9 +75,9 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
     </li>);
 });
 
-type Section = { id: string; name: string; hint?: string; icon?: IconName; jobs: Job[]; none?: string };
+type Section = { id: string; name: string; hint?: string; icon?: IconName; jobs: Job[]; none?: string; first?: number };
 function Group({ g, set }: { g: Section; set(id: string, m: string | null): void }) {
-  const first = g.icon ? 5 : 10, [max, setMax] = useState(first);
+  const first = g.first ?? (g.icon ? 5 : 10), [max, setMax] = useState(first);
   return <section className={g.icon ? `box smart ${g.id}` : 'box'}><header>{g.icon && <Icon n={g.icon} />}<h2>{g.name}</h2><span className="n" style={{ margin: 0 }}>{g.jobs.length}</span>{g.hint && <span className="hint">{g.hint}</span>}</header>
     {g.jobs.length ? <ol>{g.jobs.slice(0, max).map(j => <Row key={j.id} j={j} set={set} />)}</ol> : <p className="none">{g.none}</p>}
     {g.jobs.length > max && <button className="more" onClick={() => setMax(max + 30)}><Icon n="more" />Show more ({g.jobs.length - max})</button>}</section>;
@@ -170,21 +172,20 @@ function App() {
   const here = inTab[tab] ? base.filter(inTab[tab]) : [];
   const groups = useMemo((): Section[] => {
     if (!inTab[tab]) return [];
+    const fit = (j: Job) => score(j) + (tab === 'best' ? 3 * (info.of(j).best.share ?? .3) : 0); // here the CV counts too
     const all = pick(tab).sort((a, b) =>
-      (sort === 'closes' ? (a.closes ?? '9').localeCompare(b.closes ?? '9') : sort === 'best' ? score(b) - score(a) : 0) || (b.posted ?? '').localeCompare(a.posted ?? ''));
+      (sort === 'closes' ? (a.closes ?? '9').localeCompare(b.closes ?? '9') : sort === 'best' ? fit(b) - fit(a) : 0) || (b.posted ?? '').localeCompare(a.posted ?? ''));
     let list = all;
     const smart: Section[] = [];
     if (tab === 'home' && all.length) { // each ad shows once, in the first section it fits
       const take = (x: Omit<Section, 'jobs'>, ok: (j: Job) => boolean, most = Infinity) => { const jobs = list.filter(ok).slice(0, most), ids = new Set(jobs.map(j => j.id)); list = list.filter(j => !ids.has(j.id)); if (jobs.length || x.none) smart.push({ ...x, jobs }); };
-      take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: cities.length + roles.length + exps.length + skills.length + agencies.length + sends.length || q.trim() ? undefined : 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
       take({ id: 'closing', name: 'Closing soon', hint: 'in the next 3 days', icon: 'history' }, j => !!j.closes && j.closes <= inDays(3));
-      const best = [...list].sort((a, b) => score(b) - score(a)).filter(j => j.junior && !isInternship(j) && (j.years ?? 0) < 2 && !j.fluentItalian).slice(0, 20).map(j => j.id);
-      take({ id: 'best', name: 'Best for you', hint: 'junior jobs, no internships, under 2 years asked', icon: 'check' }, j => best.includes(j.id));
     }
     if (tab === 'archive') {
       const months = [...new Set(list.map(j => j.markedOn!.slice(0, 7)))].sort().reverse();
       return months.map(m => ({ id: m, name: new Date(`${m}-15T12:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), jobs: list.filter(j => j.markedOn!.startsWith(m)) }));
     }
+    if (tab === 'best') return list.length ? [{ id: 'all', name: 'Best first', hint: 'junior jobs with little or no experience asked, no internships, no fluent Italian', icon: 'check', jobs: list, first: 30 }] : [];
     // An ad shows once: under its first ticked role, or its closest ticked city.
     const key = (j: Job) => group === 'role' ? j.roles.find(r => shownRoles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || !cities.length || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
     const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
@@ -271,10 +272,10 @@ function App() {
         {tab === 'indeed' ? <Indeed cities={cities} roles={shownRoles} /> : tab === 'profile' ? <Profile cvs={cvs} read={read} reload={reloadCvs} fail={(e, what) => setErr(asProblem(e, what))} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
           <div className="bar">
             <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
-            <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>
+            {tab !== 'best' && <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>}
             <select id="sort" aria-label="Order" value={sort} onChange={e => setSort(e.target.value)}><option value="best">Best match</option><option value="new">Newest</option><option value="closes">Closing soon</option></select>
           </div>
-          {!mine && data && (picked.length > 0 || q.trim()) && <div className="picked"><span>{tab === 'home' ? <><b>{count('home').toLocaleString('en-GB')}</b> of {total0.toLocaleString('en-GB')} ads</> : <><b>{count(tab)}</b> ads</>}</span>
+          {!mine && data && (picked.length > 0 || q.trim()) && <div className="picked"><span><b>{count(tab).toLocaleString('en-GB')}</b> of {total0.toLocaleString('en-GB')} ads</span>
             {picked.map(([name, drop]) => <button key={name} className="chip" aria-label={`Remove filter ${name}`} onClick={drop}>{name}<Icon n="close" /></button>)}<button className="clear" onClick={clearAll}>Clear all</button></div>}
           {groups.map(g => <Group key={`${tab}${group}${g.id}`} g={g} set={set} />)}
           {data && !groups.length && <div className="box empty">{tab === 'home' && data.runs.length === 1 && !data.runs[0].finished ? 'Reading the agencies for the first time. Ads appear here in a few minutes, while this page stays open.' : data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}

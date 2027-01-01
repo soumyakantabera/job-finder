@@ -18,6 +18,7 @@ const CALLS_PER_STEP = 5;  // for Jooble and Adzuna
 const ONCE_A_DAY = ['michaelpage']; // slow to read, so a second refresh on the same day skips it. Jooble and Adzuna do the same.
 const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wait before calling one closed
 const WAIT_MIN = 15;       // after a site fails or says "too many requests"
+const GONE = 'no job data';
 const MAX_FAILS = 3;       // then that agency is left for the next refresh
 
 export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number; agencies?: Agency[] };
@@ -129,7 +130,12 @@ async function readFeed(db: D1Database, source: string, run: { id: number; start
     if (done && ONCE_A_DAY.includes(source)) await db.prepare('UPDATE feeds SET day=? WHERE source=?').bind(t.slice(0, 10), source).run();
     // Manpower's list keeps expired ads, so each open ad is looked at again every 4 days.
     if (done && source === 'manpower') await db.prepare(`UPDATE jobs SET state='queued', tries=0 WHERE source='manpower' AND state='open' AND run<?1 AND rowid%4=?2`).bind(run.id, Math.floor(Date.now() / 864e5) % 4).run();
-    if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state IN ('open','queued') AND last_seen < ?3`).bind(t.slice(0, 10), source, run.started).run();
+    // An ad that left the list is closed only when its own page confirms it, so it is opened again. Hays pages
+    // cannot be read: there, an ad counts as closed after two days without it.
+    if (done) await db.batch([
+      db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND last_seen < ?3 AND ((state='queued' AND data IS NULL) OR (state='open' AND source='hays' AND last_seen < ?4))`).bind(t.slice(0, 10), source, run.started, later(-44 * 36e5)),
+      db.prepare(`UPDATE jobs SET state='queued', tries=0 WHERE source=?1 AND source<>'hays' AND state='open' AND last_seen < ?2`).bind(source, run.started),
+    ]);
     return `${source} read`;
   } catch (e) { return failed(db, source, run, f, agencyError(e)); }
 }
@@ -204,15 +210,17 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
           return true;
         }
         const ad = readAd(html);
-        if (!ad) throw new Error('no job data');
+        if (!ad) throw new Error(GONE);
         ({ job, text } = toJob(id, source, url, ad));
         understand(job, text);
       }
       const keep = job.roles.length > 0 && (job.lat === null || Object.keys(job.near).length > 0), late = !!job.closes && job.closes < today;
       save.push(db.prepare(`UPDATE jobs SET state=?, closed_on=?, posted=?, closes=?, data=?, full_text=? WHERE id=?`)
         .bind(!keep ? 'rejected' : late ? 'closed' : 'open', keep && late ? today : null, job.posted, job.closes, keep ? JSON.stringify(job) : null, keep ? text : null, id));
-    } catch {
-      save.push(db.prepare(`UPDATE jobs SET tries=tries+1, state=CASE WHEN tries<2 THEN state WHEN data IS NULL THEN 'rejected' ELSE 'closed' END, closed_on=CASE WHEN tries>=2 AND data IS NOT NULL THEN ? ELSE closed_on END WHERE id=?`).bind(today, id));
+    } catch (e) {
+      // Third try: a page that loads without the ad means closed. A page that does not load proves nothing, so the ad stays.
+      const gone = (e as Error).message === GONE ? 'closed' : 'open';
+      save.push(db.prepare(`UPDATE jobs SET tries=tries+1, state=CASE WHEN tries<2 THEN state WHEN data IS NULL THEN 'rejected' ELSE ?1 END, closed_on=CASE WHEN tries>=2 AND data IS NOT NULL AND ?1='closed' THEN ?2 ELSE closed_on END WHERE id=?3`).bind(gone, today, id));
     }
     return true;
   };

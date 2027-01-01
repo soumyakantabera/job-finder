@@ -43,7 +43,7 @@ The database `job-finder` already exists in your account.
 - **Text processing:** `shared/text.ts` reads each ad for experience, languages and tools, and hides repeats. Raise `VERSION` after changing a rule and stored ads are processed again.
 - **Internships:** have their own label, are left out of "Best for you", and can be hidden.
 - **New:** found by a refresh in the last 24 hours. After the very first refresh, the label goes by the posting date.
-- **History:** closed ads are marked, never deleted. The site lists those closed in the last 60 days, and all the ones you marked.
+- **Closed ads:** hidden everywhere, except jobs you applied to. An ad counts as closed when its closing date has passed, or when its own page says so after it left the agency's list. Nothing is deleted: the backups and Refreshes keep every ad.
 - **Applied jobs:** an ad has one mark, so pressing Applied takes it out of Saved. After 30 days it moves to Archive, grouped by month, with its full text. Change `ARCHIVE_DAYS` in `shared/keywords.ts`.
 - **For your CV:** "Copy ad for CV" copies one ad. "Download these ads with full text" saves the ads you are looking at as a JSON file.
 - **Fetching:** only pages that each site's robots.txt allows, one request at a time per site, with a pause when a site asks for one. Check the agencies' terms before you share the site with others.
