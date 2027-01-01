@@ -16,6 +16,9 @@ const SERVER: Record<string, [string, string, string]> = {
   '500': ['Server error', 'The server failed while handling this action.', 'Try once more. If it comes back, send a screenshot to Claude.'],
   '503': ['Server not available', 'The server is over its limit or restarting after an update.', 'The site already tried 4 times. Wait a minute, then reload the page.'],
   NO_PASSCODE: ['No passcode set', 'The site is locked until a passcode is saved in Cloudflare.', 'In Cloudflare, add the secret APP_PASSCODE to this Worker.'],
+  CV_TYPE: ['File type not supported', 'The site reads PDF, Word (.docx), OpenDocument, .md and .txt files.', 'Save your CV as PDF or .docx and upload it again.'],
+  CV_SIZE: ['File too big or empty', 'A CV can be up to 5 MB.', 'Save a smaller PDF and upload it again.'],
+  CV_READ: ['No text found in the file', 'The file may be a scan or a picture, so there are no letters to read.', 'Export your CV from Word or Google Docs as PDF and upload that.'],
   OFFLINE: ['No connection', 'Your browser could not reach the site.', 'Check your internet connection, then reload the page.'],
 };
 /** From an HTTP status and the text of the answer, which holds Cloudflare's own code ("error code: 1102"). */

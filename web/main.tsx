@@ -1,15 +1,20 @@
 import { createRoot } from 'react-dom/client';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
 import { blocks, EXP_NAME, LEVEL_NAME, TOOLS, VERSION, type Exp } from '../shared/text';
 import { agencyReason, type Problem } from '../shared/errors';
-import { load, mark, reread, problems, sortNext, ServerError, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
+import { load, mark, reread, problems, sortNext, loadCvs, ServerError, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
 import { Icon, type IconName } from './icon';
+import { advise, readCv, slotName, SLOTS, type Advice, type Cv, type ReadCv } from '../shared/cv';
+import { FACT_NAMES, TOPICS } from '../shared/topics';
+import { CvFlag, CvPanel, Profile } from './profile';
 import './style.css';
 
-type Tab = 'home' | 'saved' | 'applied' | 'archive' | 'skipped' | 'closed' | 'indeed' | 'history';
-const TABS: [Tab, string][] = [['home', 'Home'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['closed', 'Closed'], ['indeed', 'Indeed'], ['history', 'Refreshes']];
-const TAB_ICON: Record<Tab, IconName> = { home: 'home', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', closed: 'history', indeed: 'search', history: 'refresh' };
+const CvInfo = createContext<{ read: ReadCv[]; of(j: Job): Advice; fail(e: unknown): void }>({ read: [], of: j => advise(j, []), fail() {} });
+
+type Tab = 'home' | 'saved' | 'applied' | 'archive' | 'skipped' | 'closed' | 'indeed' | 'history' | 'profile';
+const TABS: [Tab, string][] = [['home', 'Home'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['closed', 'Closed'], ['indeed', 'Indeed'], ['history', 'Refreshes'], ['profile', 'Profile']];
+const TAB_ICON: Record<Tab, IconName> = { home: 'home', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', closed: 'history', indeed: 'search', history: 'refresh', profile: 'user' };
 const old = (j: Job) => !!j.markedOn && j.markedOn < inDays(-ARCHIVE_DAYS);
 // Your own lists ignore the filters, so a job you marked never seems to be missing.
 const OWN: Tab[] = ['saved', 'applied', 'archive', 'skipped'];
@@ -38,9 +43,10 @@ function kept<T>(key: string, start: T) {
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter(y => y !== x) : [...list, x]);
 const USUAL = ROLES.filter(r => r.on).map(r => r.id);
 
+const QUICK = ['Remote or hybrid', 'Part time', 'Temporary cover'];
 const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | null): void }) {
   const [text, setText] = useState<string | null>(null), [open, setOpen] = useState(false), [copied, setCopied] = useState('');
-  const c = closest(j), city = CITIES.find(x => x.id === c?.[0]);
+  const cv = useContext(CvInfo), c = closest(j), city = CITIES.find(x => x.id === c?.[0]);
   const details = () => { setOpen(!open); if (text === null) texts([j.id]).then(t => setText(t[j.id] || ''), e => setText(`Could not load the text: ${e.message}`)); };
   const copy = () => navigator.clipboard.writeText(`${j.title}\n${SOURCES[j.source]}, ${j.place}\n${j.url}\n\n${text}`).then(() => setCopied('Copied'), () => setCopied('Copy blocked: select the text'));
   return (
@@ -56,12 +62,12 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
         {j.mark === 'applied' && j.markedOn && <b>applied {day(j.markedOn)}</b>}
         {j.closedOn ? <span>closed {day(j.closedOn)}</span> : j.closes && <span className={j.closes <= inDays(3) ? 'soon' : ''}>closes {day(j.closes)}</span>}
       </div>
-      {j.nlp && (j.nlp.tools.length > 0 || Object.keys(j.nlp.lang).length > 0) && <div className="skills">{Object.entries(j.nlp.lang).map(([l, v]) => <span key={l} className={v === 'strong' ? 'hard' : ''}>{l}{LEVEL_NAME[v] && ` ${LEVEL_NAME[v]}`}</span>)}{j.nlp.tools.slice(0, 6).map(t => <span key={t}>{t}</span>)}</div>}
+      <div className="skills"><CvFlag a={cv.of(j)} />{j.nlp && <>{(j.nlp.facts ?? []).filter(f => QUICK.includes(f)).map(f => <span key={f}>{f}</span>)}{Object.entries(j.nlp.lang).map(([l, v]) => <span key={l} className={v === 'strong' ? 'hard' : ''}>{l}{LEVEL_NAME[v] && ` ${LEVEL_NAME[v]}`}</span>)}{j.nlp.tools.slice(0, 6).map(t => <span key={t}>{t}</span>)}</>}</div>
       <div className="acts">
         {([['saved', 'Save', 'save'], ['applied', 'Applied', 'sent'], ['skipped', 'Skip', 'skip']] as const).map(([m, n, icon]) => <button key={m} className="btn small" aria-pressed={j.mark === m} onClick={() => set(j.id, j.mark === m ? null : m)}><Icon n={icon} />{n}</button>)}
         <button className="btn small" aria-expanded={open} onClick={details}><Icon n={open ? 'hide' : 'read'} />{open ? 'Hide' : 'Read'}</button>
       </div>
-      {open && <div className="full">{text === null ? 'Loading…' : text ? <><button className="btn small" onClick={copy}><Icon n={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy ad for CV'}</button><div className="text">{blocks(text).map((b, i) => b.kind === 'head' ? <h4 key={i}>{b.text}</h4> : <p key={i} className={b.kind}>{b.text}</p>)}</div>{(j.source === 'jooble' || j.source === 'adzuna') && <p>{SOURCES[j.source]} gives only the start. Open the ad for the full text.</p>}</> : 'Hays shows the text only on its own site. Open the ad to read it.'}</div>}
+      {open && <div className="full"><CvPanel j={j} cvs={cv.read} fail={cv.fail} />{text === null ? 'Loading…' : text ? <><button className="btn small" onClick={copy}><Icon n={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy ad for CV'}</button><div className="text">{blocks(text).map((b, i) => b.kind === 'head' ? <h4 key={i}>{b.text}</h4> : <p key={i} className={b.kind}>{b.text}</p>)}</div>{(j.source === 'jooble' || j.source === 'adzuna') && <p>{SOURCES[j.source]} gives only the start. Open the ad for the full text.</p>}</> : 'Hays shows the text only on its own site. Open the ad to read it.'}</div>}
     </li>);
 });
 
@@ -99,6 +105,10 @@ function App() {
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
   const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true, intern: false });
   const [skills, setSkills] = kept<string[]>('skills', []), [exps, setExps] = kept<string[]>('exps', []);
+  const [sends, setSends] = kept<string[]>('pick.cvs', []), [cvs, setCvs] = useState<Cv[] | null>(null);
+  const read = useMemo(() => (cvs ?? []).map(readCv), [cvs]);
+  const info = useMemo(() => { const seen = new WeakMap<Job, Advice>(); return { read, fail: (e: unknown) => setErr(asProblem(e, 'Not downloaded')), of: (j: Job) => { let a = seen.get(j); if (!a) seen.set(j, a = advise(j, read)); return a; } }; }, [read]);
+  const reloadCvs = useCallback(() => loadCvs().then(setCvs), []);
   const loop = useRef(false), [undo, setUndo] = useState<{ id: string; title: string; was: string | null; now: string | null } | null>(null);
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(t); }, [undo]);
 
@@ -123,6 +133,8 @@ function App() {
     if (failed) setErr(typeof failed === 'string' ? failed : { ...failed, fix: `${failed.fix} The refresh goes on by itself every 5 minutes.` });
   }, [reload]);
   useEffect(() => { reload().then(d => { if (d && !PREVIEW && d.runs[0] && !d.runs[0].finished) run(nextStep); }); }, [reload, run]);
+  const open = !!data && !gate;
+  useEffect(() => { if (open) reloadCvs().catch(e => setErr(asProblem(e, 'CVs not loaded'))); }, [open, reloadCvs]);
   // After the text rules change, stored ads are processed again in small groups.
   const tidying = useRef(false);
   useEffect(() => {
@@ -143,8 +155,8 @@ function App() {
     return (data?.jobs ?? []).filter(j => !(hide.senior && j.senior) && !(hide.protectedOnly && j.protectedOnly) && !(hide.years && (j.years ?? 0) >= 2) && !(hide.intern && isInternship(j))
       && words.every(w => `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase().includes(w)));
   }, [data, q, hide]);
-  const expOf = (j: Job): Exp | 'unknown' => j.nlp?.exp ?? 'unknown', skillsOf = (j: Job) => [...Object.keys(j.nlp?.lang ?? {}), ...(j.nlp?.tools ?? [])];
-  const okSkill = (j: Job) => skills.every(s => skillsOf(j).includes(s)), okExp = (j: Job) => !exps.length || exps.includes(expOf(j)), okText = (j: Job) => okSkill(j) && okExp(j);
+  const expOf = (j: Job): Exp | 'unknown' => j.nlp?.exp ?? 'unknown', skillsOf = (j: Job) => [...Object.keys(j.nlp?.lang ?? {}), ...(j.nlp?.tools ?? []), ...(j.nlp?.topics ?? []), ...(j.nlp?.facts ?? [])];
+  const okSkill = (j: Job) => skills.every(s => skillsOf(j).includes(s)), okExp = (j: Job) => !exps.length || exps.includes(expOf(j)), okSend = (j: Job) => !sends.length || sends.includes(info.of(j).best.slot), okText = (j: Job) => okSkill(j) && okExp(j) && okSend(j);
   // In every group, nothing ticked means everything. Roles under "Other fields" show only when ticked.
   const shownRoles = roles.length ? roles : USUAL;
   const okCity = (j: Job) => (j.lat === null ? !hide.unclear && !cities.length : !cities.length || cities.some(c => c in j.near)), okRole = (j: Job) => j.roles.some(r => shownRoles.includes(r)), okAgency = (j: Job) => !agencies.length || agencies.includes(j.source);
@@ -160,7 +172,7 @@ function App() {
     const smart: Section[] = [];
     if (tab === 'home' && all.length) { // each ad shows once, in the first section it fits
       const take = (x: Omit<Section, 'jobs'>, ok: (j: Job) => boolean, most = Infinity) => { const jobs = list.filter(ok).slice(0, most), ids = new Set(jobs.map(j => j.id)); list = list.filter(j => !ids.has(j.id)); if (jobs.length || x.none) smart.push({ ...x, jobs }); };
-      take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: cities.length + roles.length + exps.length + skills.length + agencies.length || q.trim() ? undefined : 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
+      take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: cities.length + roles.length + exps.length + skills.length + agencies.length + sends.length || q.trim() ? undefined : 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
       take({ id: 'closing', name: 'Closing soon', hint: 'in the next 3 days', icon: 'history' }, j => !!j.closes && j.closes <= inDays(3));
       const best = [...list].sort((a, b) => score(b) - score(a)).filter(j => j.junior && !isInternship(j) && (j.years ?? 0) < 2 && !j.fluentItalian).slice(0, 20).map(j => j.id);
       take({ id: 'best', name: 'Best for you', hint: 'junior jobs, no internships, under 2 years asked', icon: 'check' }, j => best.includes(j.id));
@@ -173,7 +185,7 @@ function App() {
     const key = (j: Job) => group === 'role' ? j.roles.find(r => shownRoles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || !cities.length || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
     const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
     return [...smart, ...names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length)];
-  }, [data, q, base, tab, cities, roles, agencies, hide, sort, group, skills, exps]);
+  }, [data, q, base, tab, cities, roles, agencies, hide, sort, group, skills, exps, sends, info]);
 
   const jobs = useRef<Job[]>([]); jobs.current = [...(data?.jobs ?? []), ...(backup?.jobs ?? [])];
   const set = useCallback((id: string, m: string | null, again = true) => {
@@ -193,7 +205,7 @@ function App() {
       const t: Record<string, string> = {};
       for (let i = 0; i < list.length; i += 100) { step?.(i); Object.assign(t, await texts(list.slice(i, i + 100).map(j => j.id))); }
       const ads = list.map(j => ({ title: j.title, company: j.company, source: SOURCES[j.source], roles: j.roles.map(r => ROLES.find(x => x.id === r)?.name), place: j.place, kmFrom: Object.fromEntries(Object.entries(j.near).map(([c, km]) => [CITIES.find(x => x.id === c)?.name, km])),
-        pay: j.pay, contract: j.contract, internship: isInternship(j), junior: j.junior, yearsAsked: j.years, experience: EXP_NAME[expOf(j)], languages: j.nlp?.lang ?? {}, tools: j.nlp?.tools ?? [], strongItalian: j.fluentItalian, found: inLocal(new Date(j.firstSeen)), posted: j.posted, closes: j.closes, closed: j.closedOn,
+        pay: j.pay, contract: j.contract, internship: isInternship(j), junior: j.junior, yearsAsked: j.years, experience: EXP_NAME[expOf(j)], languages: j.nlp?.lang ?? {}, topics: j.nlp?.topics ?? [], facts: j.nlp?.facts ?? [], cvToSend: slotName(info.of(j).best.slot), tools: j.nlp?.tools ?? [], strongItalian: j.fluentItalian, found: inLocal(new Date(j.firstSeen)), posted: j.posted, closes: j.closes, closed: j.closedOn,
         status: j.mark ? `${j.mark[0].toUpperCase()}${j.mark.slice(1)}` : '', statusDate: j.markedOn, url: j.url, text: t[j.id] ?? '' }));
       const url = URL.createObjectURL(new Blob([JSON.stringify({ ...about, exported: inLocal(new Date()), count: ads.length, ads }, null, 1)], { type: 'application/json' }));
       Object.assign(document.createElement('a'), { href: url, download: `jobs-${name}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -205,16 +217,21 @@ function App() {
 
   const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
     <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={tab === 'indeed' ? undefined : here.filter(j => okCity(j) && okAgency(j) && okText(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
+  // Ads must have every ticked one.
+  const wants = (name: string, names: string[], most: number) => { const mineNow = skills.filter(x => names.includes(x)); return <Facet name={name} hint={mineNow.length > 1 ? 'ads with all of them' : undefined} on={mineNow.length} clear={() => setSkills(skills.filter(x => !names.includes(x)))} most={most}>
+    {names.map(s => ({ s, n: here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okText(j) && skillsOf(j).includes(s)).length })).filter(x => x.n || skills.includes(x.s))
+      .sort((a, b) => Number(skills.includes(b.s)) - Number(skills.includes(a.s)) || b.n - a.n).map(({ s, n }) => <Opt key={s} on={skills.includes(s)} flip={() => setSkills(flip(skills, s))} n={n}>{s}</Opt>)}</Facet>; };
   const picked: [string, () => void][] = tab === 'indeed' ? [] : [
     ...cities.map(c => [CITIES.find(x => x.id === c)?.name ?? c, () => setCities(flip(cities, c))] as [string, () => void]),
     ...roles.map(x => [ROLES.find(y => y.id === x)?.name ?? x, () => setRoles(flip(roles, x))] as [string, () => void]),
     ...exps.map(x => [EXP_NAME[x as Exp], () => setExps(flip(exps, x))] as [string, () => void]),
+    ...sends.map(x => [`CV: ${slotName(x)}`, () => setSends(flip(sends, x))] as [string, () => void]),
     ...skills.map(x => [x, () => setSkills(flip(skills, x))] as [string, () => void]),
     ...agencies.map(x => [SOURCES[x], () => setAgencies(flip(agencies, x))] as [string, () => void]),
   ];
-  const clearAll = () => { setCities([]); setRoles([]); setExps([]); setSkills([]); setAgencies([]); setQ(''); };
+  const clearAll = () => { setCities([]); setRoles([]); setExps([]); setSkills([]); setSends([]); setAgencies([]); setQ(''); };
   const total0 = here.filter(j => j.roles.some(x => USUAL.includes(x)) && (j.lat !== null || !hide.unclear)).length;
-  return <>
+  return <CvInfo.Provider value={info}>
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
       <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (!prog.agencies ? 'Starting the refresh…' : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `${prog.adsLeft.toLocaleString('en-GB')} ads left to open`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
@@ -224,8 +241,8 @@ function App() {
     </div>
     {prog?.agencies && <div className="agencies">{prog.agencies.map(a => { const done = a.listed && a.opened === a.total; return <span key={a.source} className={done ? 'done' : ''}><Icon n={done ? 'check' : 'refresh'} spin={!done} /><b>{SOURCES[a.source]}</b>{done ? (a.total ? `${a.total} done` : 'nothing new') : !a.listed && !a.total ? (a.page ? `list page ${a.page} of ${a.pages}` : 'waiting') : `${a.opened} of ${a.total}${a.listed ? '' : `, list page ${a.page} of ${a.pages}`}`}</span>; })}</div>}
     {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
-    <div className={mine || tab === 'history' ? 'page wide' : 'page'}>
-      {!mine && tab !== 'history' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters{picked.length > 0 && <span className="n">{picked.length}</span>}</summary>
+    <div className={mine || tab === 'history' || tab === 'profile' ? 'page wide' : 'page'}>
+      {!mine && tab !== 'history' && tab !== 'profile' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters{picked.length > 0 && <span className="n">{picked.length}</span>}</summary>
         <p className="tip">Nothing ticked shows everything. Tick to see only those ads.</p>
         {tab !== 'indeed' && <Facet name={`Cities, ${RADIUS_KM} km around`} on={cities.length} clear={() => setCities([])}>
           {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near).length}>{c.name}</Opt>)}</Facet>}
@@ -233,10 +250,12 @@ function App() {
         <Facet name="Other fields" hint="shown only when ticked">{fields(false)}</Facet>
         {tab !== 'indeed' && <>
           <Facet name="Experience" on={exps.length} clear={() => setExps([])}>
-            {(Object.keys(EXP_NAME) as (Exp | 'unknown')[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && expOf(j) === e).length}>{EXP_NAME[e]}</Opt>)}</Facet>
-          <Facet name="Must mention" hint={skills.length > 1 ? 'all of them' : undefined} on={skills.length} clear={() => setSkills([])} most={8}>
-            {['English', 'German', 'French', 'Spanish', ...TOOLS.map(t => t[0])].map(s => ({ s, n: here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okText(j) && skillsOf(j).includes(s)).length })).filter(x => x.n || skills.includes(x.s))
-              .sort((a, b) => Number(skills.includes(b.s)) - Number(skills.includes(a.s)) || b.n - a.n).map(({ s, n }) => <Opt key={s} on={skills.includes(s)} flip={() => setSkills(flip(skills, s))} n={n}>{s}</Opt>)}</Facet>
+            {(Object.keys(EXP_NAME) as (Exp | 'unknown')[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && okSend(j) && expOf(j) === e).length}>{EXP_NAME[e]}</Opt>)}</Facet>
+          <Facet name="CV to send" on={sends.length} clear={() => setSends([])}>
+            {SLOTS.map(x => <Opt key={x} on={sends.includes(x)} flip={() => setSends(flip(sends, x))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && okExp(j) && info.of(j).best.slot === x).length}>{slotName(x)}</Opt>)}</Facet>
+          {wants('Work topics', TOPICS.map(t => t.name), 6)}
+          {wants('Languages and tools', ['English', 'German', 'French', 'Spanish', ...TOOLS.map(t => t[0])], 6)}
+          {wants('Good to know', FACT_NAMES, 7)}
           <Facet name="Sources" on={agencies.length} clear={() => setAgencies([])}>
             {Object.entries(SOURCES).filter(([id]) => agencies.includes(id) || !data?.noKey.includes(id)).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && okText(j) && j.source === id).length}>{n}</Opt>)}</Facet>
           <Facet name="Hide these ads" hint="ticked ads are left out">
@@ -245,7 +264,7 @@ function App() {
       </details>}
       <main>
         {err && <ErrorNote e={err} close={() => setErr('')} />}
-        {tab === 'indeed' ? <Indeed cities={cities} roles={shownRoles} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
+        {tab === 'indeed' ? <Indeed cities={cities} roles={shownRoles} /> : tab === 'profile' ? <Profile cvs={cvs} read={read} reload={reloadCvs} fail={(e, what) => setErr(asProblem(e, what))} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
           <div className="bar">
             <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
             <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>
@@ -261,7 +280,7 @@ function App() {
       </main>
     </div>
     <div className="toast" role="status">{undo && <div><span>{undo.now ? `Moved to ${undo.now[0].toUpperCase()}${undo.now.slice(1)}` : 'Back on Home'}: {undo.title}</span><button className="btn small" onClick={() => set(undo.id, undo.was, false)}><Icon n="undo" />Undo</button></div>}</div>
-  </>;
+  </CvInfo.Provider>;
 }
 
 function Indeed({ cities, roles }: { cities: string[]; roles: string[] }) {

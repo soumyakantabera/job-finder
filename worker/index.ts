@@ -1,6 +1,7 @@
 import { CLEAR_DAYS, SOURCES } from '../shared/keywords.ts';
 import { enabled, reread, start, step, tick } from './steps.ts';
 import { sortAds } from './ai.ts';
+import { BadCv, file, list, remove, save, toText } from './cv.ts';
 import type { Keys } from './apis.ts';
 
 type Env = Keys & { DB: D1Database; AI: Ai; ASSETS: Fetcher; APP_PASSCODE?: string };
@@ -28,6 +29,7 @@ async function allowed(req: Request, env: Env) {
 export default {
   async fetch(req, env) {
     try { return await answer(req, env); } catch (e) {
+      if (e instanceof BadCv) return json({ error: 'CV not read', code: e.code }, 400);
       const m = String((e as Error)?.message ?? e), db = /D1_|SQLITE/i.test(m);
       console.error(new URL(req.url).pathname, m);
       return json({ error: 'The server failed', code: db ? (/limit|exceeded|quota/i.test(m) ? 'DB_LIMIT' : 'DB') : '1101' }, 500);
@@ -74,6 +76,11 @@ async function answer(req: Request, env: Env): Promise<Response> {
     }
     if (pathname === '/api/refresh' && req.method === 'POST') { await start(env.DB, 'manual'); return json(await step(env.DB, env)); }
     if (pathname === '/api/reread' && req.method === 'POST') return json({ left: await reread(env.DB) });
+    if (pathname === '/api/cvs' && req.method === 'GET') return json(await list(env.DB));
+    if (pathname === '/api/cv' && req.method === 'GET') return json((await file(env.DB, searchParams.get('slot') ?? '')) ?? { name: '', file: null });
+    if (pathname === '/api/cv/text' && req.method === 'POST') return json({ md: await toText(env.AI, decodeURIComponent(req.headers.get('x-name') ?? ''), await req.arrayBuffer()) });
+    if (pathname === '/api/cv' && req.method === 'POST') { await save(env.DB, await req.json<any>().catch(() => null)); return json({ ok: true }); }
+    if (pathname === '/api/cv/delete' && req.method === 'POST') { await remove(env.DB, String((await req.json<any>().catch(() => null))?.slot ?? '')); return json({ ok: true }); }
     if (pathname === '/api/sort' && req.method === 'POST') return json(await sortAds(env.DB, env.AI));
     if (pathname === '/api/step' && req.method === 'POST') return json(await step(env.DB, env));
     return json({ error: 'Not found' }, 404);

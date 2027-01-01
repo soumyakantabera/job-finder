@@ -134,6 +134,18 @@ test('error codes have a reason', () => {
   assert.equal(agencyError(new Error('503')), '503'); assert.equal(agencyError(Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })), 'TIMEOUT'); assert.equal(agencyError(new TypeError('fetch failed')), 'NETWORK');
   for (const c of ['403', '429', '503', '521', 'EMPTY', 'TIMEOUT', '418']) assert.ok(agencyReason(c).length > 10);
 });
+import { advise, readCv, body } from '../shared/cv.ts';
+import { analyse as read2 } from '../shared/text.ts';
+test('which CV to send', () => {
+  const job = (title: string, roles: string[], text = '', english = false) => ({ title, roles, english, nlp: read2(text, title) }) as any;
+  assert.equal(advise(job('Contabile junior', ['accounting']), []).ideal, 'accounting-it'); assert.equal(advise(job('Junior Data Analyst', ['data'], '', true), []).ideal, 'data-en');
+  assert.equal(advise(job('Junior Controller', ['control']), []).ideal, 'finance-it'); assert.equal(advise(job('Impiegato amministrativo', ['admin']), []).ideal, 'general-it');
+  const duties = 'Registrazione fatture attive e passive, prima nota, riconciliazioni bancarie, liquidazione IVA, bilancio.';
+  assert.equal(advise(job('Impiegato amministrativo', ['admin'], duties), []).ideal, 'accounting-it');
+  const it = readCv({ slot: 'accounting-it', md: duties }), en = readCv({ slot: 'finance-en', md: 'Budget, forecast, variance analysis, accounts payable, bank reconciliation' });
+  const a = advise(job('Contabile', ['accounting'], duties), [en, it]); assert.equal(a.best.slot, 'accounting-it'); assert.equal(a.best.share, 1); assert.ok(a.all[1].has.includes('Reconciliation')); // across languages
+  assert.equal(body('# x.pdf\n## Metadata\n- a\n\n## Contents\n### Page 1\nCiao'), 'Ciao');
+});
 import { town } from '../worker/apis.ts';
 import { locate } from '../worker/geo.ts';
 test('Jooble towns with a province in brackets', () => {

@@ -1,10 +1,11 @@
 // Text processing for Italian and English job ads: cleaning, sentences, experience, languages, tools, copies.
 // Raise VERSION after changing a rule: stored ads are then processed again by themselves.
-export const VERSION = 1;
+import { facts, topics } from './topics.ts';
+export const VERSION = 2;
 
 export type Exp = 'none' | 'short' | 'plus' | 'some' | 'years';
 export type Level = 'basic' | 'asked' | 'good' | 'strong' | 'plus';
-export type Nlp = { v: number; exp: Exp | null; years: number | null; lang: Record<string, Level>; tools: string[]; copy: string | null };
+export type Nlp = { v: number; exp: Exp | null; years: number | null; lang: Record<string, Level>; tools: string[]; copy: string | null; topics: string[]; facts: string[] };
 
 export const EXP_NAME: Record<Exp | 'unknown', string> = { none: 'No experience needed', short: 'Short experience', plus: 'Experience is a plus', some: 'Experience asked, no years', years: 'Years asked', unknown: 'Not stated' };
 export const LEVEL_NAME: Record<Level, string> = { basic: 'basic', asked: '', good: 'good', strong: 'fluent', plus: 'a plus' };
@@ -96,7 +97,7 @@ function fingerprint(s: string): string {
 
 export function analyse(text: string, title = ''): Nlp {
   const lines = clean(text), all = sentences(lines), body = lines.join('\n'), flat = body.toLowerCase().replace(/[^a-zà-ù0-9]+/g, '');
-  return { v: VERSION, ...experience(all, title), lang: languages(all), tools: TOOLS.filter(([, re]) => re.test(body)).map(([n]) => n), copy: flat.length > 250 ? fingerprint(flat) : null };
+  return { v: VERSION, ...experience(all, title), lang: languages(all), tools: TOOLS.filter(([, re]) => re.test(body)).map(([n]) => n), copy: flat.length > 250 ? fingerprint(flat) : null, topics: topics(`${title}\n${body}`), facts: facts(`${title}\n${body}`) };
 }
 
 const HEAD = /^(profilo|posizione|responsabilità|mansioni|attività|requisit|qualifiche|competenze|skill|profile|requirements|responsibilit|about|chi siamo|descrizione|azienda|si offre|cosa (ti )?offriamo|offriamo|offerta|benefit|informazioni|altre informazioni|contratto|inserimento|orario|sede|di cosa ti occuperai|cerchiamo|la risorsa|principali|opportunità|completa|livello di studio|lavorare presso|what |your |we offer|titolo di studio|lingue)/i;

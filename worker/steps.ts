@@ -227,7 +227,7 @@ export function understand(job: Stored, text: string) {
   if (text) job.years = job.nlp.years;
 }
 /** Processes stored ads again after the text rules changed. Returns how many are left. */
-export async function reread(db: D1Database, most = 25): Promise<number> {
+export async function reread(db: D1Database, most = 20): Promise<number> {
   const old = `data IS NOT NULL AND COALESCE(json_extract(data,'$.nlp.v'),0) < ${VERSION}`;
   const rows = (await db.prepare(`SELECT id, data, full_text t FROM jobs WHERE ${old} ORDER BY run DESC LIMIT ?`).bind(most).all<{ id: string; data: string; t: string | null }>()).results;
   if (!rows.length) return 0;
