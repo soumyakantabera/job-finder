@@ -10,6 +10,7 @@ import { FACT_NAMES, TOPICS } from '../shared/topics';
 import { Ask, Brief, Late, Notes, Review, Stage } from './apply';
 import { brief, closest, day, expOf, inDays, inLocal, old, sameKey, SEEN, Site, STAGES, stageOf, time, toFollowUp, type Pending, type Seen } from './help';
 import { CvFlag, CvPanel, download as getCv, Profile } from './profile';
+import { Loading, Refreshing } from './loading';
 import { Today } from './today';
 import './style.css';
 
@@ -100,8 +101,8 @@ function Problems() {
 }
 
 function App() {
-  const [data, setData] = useState<Data | null>(null), [backup, setBackup] = useState<{ id: number; jobs: Job[] } | null>(null), [err, setErr] = useState<string | Problem>(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
-  const [tab, setTab] = useState<Tab>('today'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
+  const [data, setData] = useState<Data | null>(null), [backup, setBackup] = useState<{ id: number; jobs: Job[] } | null>(null), [err, setErr] = useState<string | Problem>(''), [gate, setGate] = useState(!PREVIEW && !store.get('passcode')), [code, setCode] = useState(''), [opening, setOpening] = useState(false), [loaded, setLoaded] = useState(0), [result, setResult] = useState<number | null>(null);
+  const [tab, setTab] = useState<Tab>('today'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null);
   const [cities, setCities] = kept<string[]>('pick.cities', []), [roles, setRoles] = kept<string[]>('pick.roles', []), [agencies, setAgencies] = kept<string[]>('pick.sources', []);
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
   const [sortLeft, setSortLeft] = useState(0);
@@ -116,8 +117,10 @@ function App() {
   const loop = useRef(false), [undo, setUndo] = useState<{ id: string; title: string; was: string | null; now: string | null } | null>(null);
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(t); }, [undo]);
 
+  useEffect(() => { if (result === null) return; const t = setTimeout(() => setResult(null), 10_000); return () => clearTimeout(t); }, [result]);
+
   const reload = useCallback(async () => {
-    try { const d = await load(); setData(d); setGate(false); setErr(''); return d; }
+    try { const d = await load(setLoaded); setData(d); setGate(false); setErr(''); return d; }
     catch (e) { if (e instanceof WrongPasscode) { setGate(true); if (store.get('passcode')) setErr('That passcode is not right.'); } else setErr(asProblem(e)); }
   }, []);
   // Moves the refresh forward while the page is open. If it is closed, the timer finishes the work.
@@ -128,15 +131,15 @@ function App() {
     try {
       for (let p = await first(), i = 0; ; p = await nextStep()) {
         if (!p.running) break;
-        setProg(p); setTotal(t => Math.max(t, p.adsLeft));
+        setProg(p); 
         if (++i % 3 === 0) await reload();
         if (p.waiting) await new Promise(r => setTimeout(r, 20_000));
       }
     } catch (e) { failed = asProblem(e); }
-    loop.current = false; setProg(null); setTotal(0); await reload();
+    const d = await reload(); loop.current = false; setProg(null); if (!failed && d) setResult(d.runs[0]?.added ?? 0);
     if (failed) setErr(typeof failed === 'string' ? failed : { ...failed, fix: `${failed.fix} The refresh goes on by itself every 5 minutes.` });
   }, [reload]);
-  useEffect(() => { reload().then(d => { if (d && !PREVIEW && d.runs[0] && !d.runs[0].finished) run(nextStep); }); }, [reload, run]);
+  useEffect(() => { if (!PREVIEW && !store.get('passcode')) return; reload().then(d => { if (d && !PREVIEW && d.runs[0] && !d.runs[0].finished) run(nextStep); }); }, [reload, run]);
   const open = !!data && !gate;
   useEffect(() => { if (open) reloadCvs().catch(e => setErr(asProblem(e, 'CVs not loaded'))); }, [open, reloadCvs]);
   // After the text rules change, stored ads are processed again in small groups.
@@ -242,8 +245,8 @@ function App() {
     } catch (e) { setErr(asProblem(e, 'Not downloaded')); }
   };
 
-  if (gate) return <form className="gate" onSubmit={e => { e.preventDefault(); store.set('passcode', code); reload(); }}>
-    <h1>JobFinder by Soumyakanta Bera</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <ErrorNote e={err} />}</form>;
+  if (gate) return <form className="gate" onSubmit={async e => { e.preventDefault(); if (opening || !code) return; setErr(''); setOpening(true); store.set('passcode', code); const d = await reload(); setOpening(false); if (d && d.runs[0] && !d.runs[0].finished) run(nextStep); }}>
+    <h1>JobFinder by Soumyakanta Bera</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} disabled={opening} onChange={e => setCode(e.target.value)} /><button className="btn go" disabled={opening}><Icon n={opening ? 'refresh' : 'enter'} spin={opening} />{opening ? (loaded ? `Loading, ${loaded.toLocaleString('en-GB')} ads` : 'Checking the passcode…') : 'Open'}</button>{opening && <div className="track slide" aria-hidden="true"><i /></div>}{err && <ErrorNote e={err} />}</form>;
 
   const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
     <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={tab === 'indeed' ? undefined : size(here.filter(j => okCity(j) && okAgency(j) && okText(j) && j.roles.includes(r.id)))}>{r.name}</Opt>);
@@ -269,13 +272,12 @@ function App() {
   return <Site.Provider value={site}>
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
-      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (!prog.agencies ? 'Starting the refresh…' : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `${prog.adsLeft.toLocaleString('en-GB')} ads left to open`) : sortLeft > 0 ? `AI is sorting the ads, ${sortLeft.toLocaleString('en-GB')} left` : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
+      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? '' : sortLeft > 0 ? `AI is sorting the ads, ${sortLeft.toLocaleString('en-GB')} left` : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
       <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
     </div>
       <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
     </div>
-    {prog?.agencies && <div className="agencies">{prog.agencies.map(a => { const done = a.listed && a.opened === a.total; return <span key={a.source} className={done ? 'done' : ''}><Icon n={done ? 'check' : 'refresh'} spin={!done} /><b>{SOURCES[a.source]}</b>{done ? (a.total ? `${a.total} done` : 'nothing new') : !a.listed && !a.total ? (a.page ? `list page ${a.page} of ${a.pages}` : 'waiting') : `${a.opened} of ${a.total}${a.listed ? '' : `, list page ${a.page} of ${a.pages}`}`}</span>; })}</div>}
-    {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
+    {prog && <Refreshing p={prog} />}
     <div className={mine || tab === 'today' || tab === 'history' || tab === 'profile' ? 'page wide' : 'page'}>
       {!mine && tab !== 'today' && tab !== 'history' && tab !== 'profile' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters{picked.length > 0 && <span className="n">{picked.length}</span>}</summary>
         <p className="tip">Nothing ticked shows everything. Tick to see only those ads.</p>
@@ -300,7 +302,7 @@ function App() {
       <main>
         {err && <ErrorNote e={err} close={() => setErr('')} />}
         {tab === 'today' ? (data ? <Today jobs={data.jobs} best={daily} fresh={size(clean.filter(j => inTab.new(j) && j.roles.some(x => USUAL.includes(x)) && j.lat !== null))} hasCvs={!cvs || cvs.length > 0} set={set} review={l => setReview(l.map(j => j.id))} go={setTab}
-          top={<>{shelf}{daily.length > 0 && <Group g={{ id: 'top', name: 'Top 10 for today', hint: 'junior jobs that fit your CVs best', icon: 'star', jobs: daily.slice(0, 10), first: 10 }} set={set} />}</>} /> : !err && <div className="box empty">Loading your jobs…</div>) : tab === 'indeed' ? <Indeed cities={cities} roles={shownRoles} /> : tab === 'profile' ? <Profile cvs={cvs} read={read} reload={reloadCvs} fail={(e, what) => setErr(asProblem(e, what))} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
+          top={<>{shelf}{daily.length > 0 && <Group g={{ id: 'daily', name: 'Top 10 for today', hint: 'junior jobs that fit your CVs best', icon: 'star', jobs: daily.slice(0, 10), first: 10 }} set={set} />}</>} /> : !err && <Loading n={loaded} />) : tab === 'indeed' ? <Indeed cities={cities} roles={shownRoles} /> : tab === 'profile' ? <Profile cvs={cvs} read={read} reload={reloadCvs} fail={(e, what) => setErr(asProblem(e, what))} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
           <div className="bar">
             <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
             {tab !== 'best' && tab !== 'applied' && tab !== 'archive' && <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>}
@@ -310,6 +312,7 @@ function App() {
           {!mine && shelf}
           {!mine && data && (picked.length > 0 || q.trim()) && <div className="picked"><span><b>{count(tab).toLocaleString('en-GB')}</b> of {total0.toLocaleString('en-GB')} ads</span>
             {picked.map(([name, drop]) => <button key={name} className="chip" aria-label={`Remove filter ${name}`} onClick={drop}>{name}<Icon n="close" /></button>)}<button className="clear" onClick={clearAll}>Clear all</button>{now.name && !searches.some(x => x.name === now.name) && <button className="clear" onClick={() => setSearches([...searches, now])}>Save this search</button>}</div>}
+          {!data && !err && <Loading n={loaded} />}
           {groups.map(g => <Group key={`${tab}${group}${g.id}`} g={g} set={set} />)}
           {data && !groups.length && <div className="box empty">{tab === 'home' && data.runs.length === 1 && !data.runs[0].finished ? 'Reading the agencies for the first time. Ads appear here in a few minutes, while this page stays open.' : data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
           {tab === 'home' && data && <p className="foot">This list clears every {CLEAR_DAYS / 7} weeks. Next: {day(inLocal(clearing().next))}. Cleared ads stay under Refreshes.</p>}
@@ -322,7 +325,7 @@ function App() {
       <button aria-expanded={more} aria-current={!more && !['today', 'best', 'saved', 'applied'].includes(tab) ? 'page' : undefined} onClick={() => setMore(!more)}><Icon n="list" />More</button></nav>
     {more && <div className="sheet" onClick={() => setMore(false)}><div>{TABS.filter(([id]) => !['today', 'best', 'saved', 'applied'].includes(id)).map(([id, n]) => <button key={id} onClick={() => { setTab(id); scrollTo(0, 0); }}><Icon n={TAB_ICON[id]} />{n}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div></div>}
     {!review && data && <Ask />}
-    <div className="toast" role="status">{undo && <div><span>{undo.now ? `Moved to ${undo.now[0].toUpperCase()}${undo.now.slice(1)}` : 'Back in the list'}: {undo.title}</span><button className="btn small" onClick={() => set(undo.id, undo.was, false)}><Icon n="undo" />Undo</button></div>}</div>
+    <div className="toast" role="status">{!undo && result !== null && <div><span>{result ? `Refresh finished: ${result.toLocaleString('en-GB')} new ${result === 1 ? 'ad' : 'ads'}` : 'Refresh finished: nothing new'}</span><button className="btn small" onClick={() => { if (result) setTab('new'); setResult(null); }}>{result ? 'Show' : 'OK'}</button></div>}{undo && <div><span>{undo.now ? `Moved to ${undo.now[0].toUpperCase()}${undo.now.slice(1)}` : 'Back in the list'}: {undo.title}</span><button className="btn small" onClick={() => set(undo.id, undo.was, false)}><Icon n="undo" />Undo</button></div>}</div>
   </Site.Provider>;
 }
 

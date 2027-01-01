@@ -38,9 +38,9 @@ async function api<T>(path: string, body?: unknown, tries = 4): Promise<T> {
   return failed(p, r.status >= 500 && code !== 'NO_PASSCODE' && !/LIMIT|1027/.test(p.code + code));
 }
 /** Reads a long list page by page. */
-async function pages(path: string): Promise<Job[]> {
+async function pages(path: string, seen?: (n: number) => void): Promise<Job[]> {
   const out: Job[] = [];
-  for (let after: number | null = 0; after !== null;) { const p: { ads: any[]; next: number | null } = await api(`${path}${path.includes('?') ? '&' : '?'}after=${after}`); out.push(...p.ads.map(toAd)); after = p.next; }
+  for (let after: number | null = 0; after !== null;) { const p: { ads: any[]; next: number | null } = await api(`${path}${path.includes('?') ? '&' : '?'}after=${after}`); out.push(...p.ads.map(toAd)); after = p.next; seen?.(out.length); }
   return out;
 }
 const call = (path: string, body?: unknown) => fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${store.get('passcode') ?? ''}`, ...(body instanceof File ? { 'x-name': encodeURIComponent(body.name), 'content-type': 'application/octet-stream' } : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : body instanceof File ? body : JSON.stringify(body) });
@@ -50,8 +50,8 @@ const file = (f: string) => fetch(f).then(r => r.json() as Promise<any>);
 const own = () => { try { return JSON.parse(store.get('marks') ?? '{}'); } catch { return {}; } };
 let saved: Promise<{ id: string; text: string }[]> | undefined;
 
-export async function load(): Promise<Data> {
-  if (!PREVIEW) { const [state, jobs] = [await api<Omit<Data, 'jobs'>>('/api/state'), await pages('/api/jobs')]; return { ...state, jobs: withoutCopies(jobs) }; }
+export async function load(seen?: (n: number) => void): Promise<Data> {
+  if (!PREVIEW) { const [state, jobs] = [await api<Omit<Data, 'jobs'>>('/api/state'), await pages('/api/jobs', seen)]; return { ...state, jobs: withoutCopies(jobs) }; }
   const [meta, jobs] = await Promise.all([file('meta.json'), file('jobs.json')]), m = own();
   return { ...meta, jobs: jobs.map((j: Job) => (j.id in m ? { ...j, mark: m[j.id] } : j)) };
 }
