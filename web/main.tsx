@@ -196,7 +196,7 @@ function App() {
     <h1>JobFinder by Soumyakanta Bera</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <ErrorNote e={err} />}</form>;
 
   const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
-    <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={here.filter(j => okCity(j) && okAgency(j) && okText(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
+    <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={tab === 'indeed' ? undefined : here.filter(j => okCity(j) && okAgency(j) && okText(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
   return <>
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
@@ -209,18 +209,18 @@ function App() {
     {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
     <div className={mine || tab === 'history' ? 'page wide' : 'page'}>
       {!mine && tab !== 'history' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters</summary>
-        <h2>Cities, {RADIUS_KM} km around</h2>
-        {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near).length}>{c.name}</Opt>)}
+        {tab !== 'indeed' && <><h2>Cities, {RADIUS_KM} km around</h2>
+        {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near).length}>{c.name}</Opt>)}</>}
         <h2>Roles <button onClick={() => setRoles(roles.length ? [] : USUAL)}>{roles.length ? 'Clear' : 'Usual roles'}</button></h2>{fields(true)}
         <h2>Other fields</h2>{fields(false)}
-        <h2>Experience {exps.length > 0 && <button onClick={() => setExps([])}>Show all</button>}</h2>
+        {tab !== 'indeed' && <><h2>Experience {exps.length > 0 && <button onClick={() => setExps([])}>Show all</button>}</h2>
         {(Object.keys(EXP_NAME) as (Exp | 'unknown')[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && expOf(j) === e).length}>{EXP_NAME[e]}</Opt>)}
         <h2>Must mention {skills.length > 0 && <button onClick={() => setSkills([])}>Clear</button>}</h2>
         {['English', 'German', 'French', 'Spanish', ...TOOLS.map(t => t[0])].map(s => ({ s, n: here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okText(j) && skillsOf(j).includes(s)).length })).filter(x => x.n || skills.includes(x.s)).map(({ s, n }) => <Opt key={s} on={skills.includes(s)} flip={() => setSkills(flip(skills, s))} n={n}>{s}</Opt>)}
         <h2>Sources</h2>
         {Object.entries(SOURCES).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && okText(j) && j.source === id).length}>{n}</Opt>)}
         <h2>Hide</h2>
-        {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}
+        {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}</>}
       </details>}
       <main>
         {err && <ErrorNote e={err} close={() => setErr('')} />}
