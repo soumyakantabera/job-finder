@@ -5,7 +5,7 @@ import { cvFile, readFile, removeCv, saveCv } from './data';
 import { Icon } from './icon';
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
-async function download(slot: Slot, fail: (e: unknown) => void) {
+export async function download(slot: Slot, fail: (e: unknown) => void) {
   try { const f = await cvFile(slot); if (f.file) Object.assign(document.createElement('a'), { href: URL.createObjectURL(await (await fetch(f.file)).blob()), download: f.name }).click(); } catch (e) { fail(e); }
 }
 

@@ -43,6 +43,9 @@ The database `job-finder` already exists in your account.
 - **Text processing:** `shared/text.ts` reads each ad for experience, languages and tools, and hides repeats. Raise `VERSION` after changing a rule and stored ads are processed again.
 - **Internships:** have their own label, are left out of "Best for you", and can be hidden.
 - **New:** found by a refresh in the last 24 hours. After the very first refresh, the label goes by the posting date.
+- **Applying:** Apply opens the ad, downloads the CV that fits and then asks if you applied. Status, notes and the CV you sent are kept in the table `apps`. After 10 days without an answer the job shows under Follow up.
+- **Review one by one:** left arrow skips, right arrow saves, Enter applies, down arrow goes on, Z goes back. On a phone, swipe left or right.
+- **Repeats:** the same job of one employer in several towns is one row. Staffing agencies are left out, because they use one title for many different jobs.
 - **Closed ads:** hidden everywhere, except jobs you applied to. An ad counts as closed when its closing date has passed, or when its own page says so after it left the agency's list. Nothing is deleted: the backups and Refreshes keep every ad.
 - **Applied jobs:** an ad has one mark, so pressing Applied takes it out of Saved. After 30 days it moves to Archive, grouped by month, with its full text. Change `ARCHIVE_DAYS` in `shared/keywords.ts`.
 - **For your CV:** "Copy ad for CV" copies one ad. "Download these ads with full text" saves the ads you are looking at as a JSON file.

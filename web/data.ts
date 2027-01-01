@@ -17,7 +17,7 @@ export type Logged = Problem & { at: string; what: string };
 /** The last 20 problems, kept in this browser. */
 export const problems = (): Logged[] => { try { return JSON.parse(store.get('problems') ?? '[]'); } catch { return []; } };
 function log(p: Problem, path: string) {
-  const what = path.startsWith('/api/mark') ? 'Saving a mark' : /refresh|step/.test(path) ? 'Refreshing' : path.startsWith('/api/texts') ? 'Loading ad texts' : path.startsWith('/api/cv') ? 'Working with a CV' : path.startsWith('/api/reread') ? 'Reading ad texts again' : 'Loading the ads';
+  const what = path.startsWith('/api/mark') ? 'Saving a mark' : path.startsWith('/api/app') ? 'Saving a status' : /refresh|step/.test(path) ? 'Refreshing' : path.startsWith('/api/texts') ? 'Loading ad texts' : path.startsWith('/api/cv') ? 'Working with a CV' : path.startsWith('/api/reread') ? 'Reading ad texts again' : 'Loading the ads';
   store.set('problems', JSON.stringify([{ ...p, what, at: new Date().toISOString() }, ...problems()].slice(0, 20)));
 }
 
@@ -81,5 +81,6 @@ export async function readFile(f: File) {
 export async function saveCv(slot: string, f: File, md: string) {
   await api('/api/cv', { slot, name: f.name, size: f.size, md, file: f.size < 1_250_000 ? await dataUrl(f) : null });
 }
+export const saveApp = (id: string, patch: object) => (PREVIEW ? Promise.resolve() : api('/api/app', { id, ...patch }));
 export const refreshNow = () => api<Progress>('/api/refresh', {});
 export const nextStep = () => api<Progress>('/api/step', {});

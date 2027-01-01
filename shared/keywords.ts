@@ -94,7 +94,9 @@ export const SOURCES: Record<string, string> = {
 
 export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn' | 'run'>;
 import type { Nlp } from './text.ts';
+export type App = { stage: 'sent' | 'interview' | 'offer' | 'rejected'; note: string; cv: string | null; changed: string };
 export type Job = {
+  app?: App | null;
   id: string; source: string; url: string; title: string; company: string; place: string;
   lat: number | null; lon: number | null; approx: boolean;
   near: Record<string, number>; roles: string[];
@@ -122,7 +124,7 @@ export function toAd(r: any): Job {
   const dayAgo = new Date(Date.now() - 864e5).toISOString();
   // When the AI is sure, its category replaces the one from the title's keywords.
   const sure = r.ai && r.ai.sure >= .5, other = !!sure && r.ai.role === 'none', graduate = (r.data.roles as string[]).filter(x => x === 'graduate');
-  return { ...r.data, ...(sure && !other && { roles: [r.ai.role, ...graduate] }), ai: r.ai ?? null, other, fluentItalian: r.data.fluentItalian || (r.ai?.italian ?? 0) >= .8,
+  return { ...r.data, ...(sure && !other && { roles: [r.ai.role, ...graduate] }), ai: r.ai ?? null, app: r.app ?? null, other, fluentItalian: r.data.fluentItalian || (r.ai?.italian ?? 0) >= .8,
     beginner: !r.data.nlp?.exp && (r.ai?.entry ?? 0) >= .85, run: r.run, firstSeen: r.first_seen, closedOn: r.closed_on, mark: r.mark, markedOn: r.marked_on,
     isNew: r.first_seen >= dayAgo && (r.run > 1 || (r.posted ?? '') >= dayAgo.slice(0, 10)) }; // in the first refresh, go by the posting date
 }

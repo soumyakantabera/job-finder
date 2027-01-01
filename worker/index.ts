@@ -5,6 +5,7 @@ import { BadCv, file, list, remove, save, toText } from './cv.ts';
 import type { Keys } from './apis.ts';
 
 type Env = Keys & { DB: D1Database; AI: Ai; ASSETS: Fetcher; APP_PASSCODE?: string };
+const STAGES = ['sent', 'interview', 'offer', 'rejected'];
 const MARKS = ['saved', 'applied', 'skipped'];
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -14,8 +15,9 @@ const PAGE = 250;
 const adsPage = (where: string) => `SELECT '[' || COALESCE(group_concat(x), '') || ']' ads, count(*) n, max(rid) last FROM (
   SELECT j.rowid rid, json_object('data', json(j.data), 'run', j.run, 'first_seen', j.first_seen, 'posted', j.posted,
     'closed_on', COALESCE(j.closed_on, CASE WHEN j.closes < ?1 THEN j.closes END), 'mark', m.mark, 'marked_on', substr(m.updated,1,10),
-    'ai', CASE WHEN s.answer IS NOT NULL THEN json_object('role', s.answer, 'sure', s.sure, 'entry', s.raw->>'entry', 'italian', s.raw->>'italian') END) x
-  FROM jobs j LEFT JOIN marks m ON m.id=j.id LEFT JOIN ai_sort s ON s.id=j.id AND ${SORTED} WHERE j.data IS NOT NULL AND j.rowid > ?2 AND (${where}) ORDER BY j.rowid LIMIT ${PAGE})`;
+    'ai', CASE WHEN s.answer IS NOT NULL THEN json_object('role', s.answer, 'sure', s.sure, 'entry', s.raw->>'entry', 'italian', s.raw->>'italian') END,
+    'app', CASE WHEN a.id IS NOT NULL THEN json_object('stage', a.stage, 'note', a.note, 'cv', a.cv, 'changed', substr(a.changed,1,10)) END) x
+  FROM jobs j LEFT JOIN marks m ON m.id=j.id LEFT JOIN apps a ON a.id=j.id LEFT JOIN ai_sort s ON s.id=j.id AND ${SORTED} WHERE j.data IS NOT NULL AND j.rowid > ?2 AND (${where}) ORDER BY j.rowid LIMIT ${PAGE})`;
 async function sendAds(q: D1PreparedStatement) {
   const r = (await q.first<{ ads: string; n: number; last: number | null }>())!;
   return new Response(`{"ads":${r.ads},"next":${r.n === PAGE ? r.last : null}}`, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -73,6 +75,13 @@ async function answer(req: Request, env: Env): Promise<Response> {
       await (b.mark === null
         ? env.DB.prepare('DELETE FROM marks WHERE id=?').bind(b.id)
         : env.DB.prepare('INSERT INTO marks VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET mark=?2, updated=?3').bind(b.id, b.mark, new Date().toISOString())).run();
+      return json({ ok: true });
+    }
+    if (pathname === '/api/app' && req.method === 'POST') { // only the fields that are sent change
+      const b = await req.json<Record<string, unknown>>().catch(() => null), { id, stage = null, note = null, cv } = b ?? {};
+      if (typeof id !== 'string' || id.length > 100 || (stage !== null && !STAGES.includes(stage as string)) || (note !== null && (typeof note !== 'string' || note.length > 2000)) || (cv != null && !/^[a-z]+-(it|en)$/.test(String(cv)))) return json({ error: 'Bad status' }, 400);
+      await env.DB.prepare(`INSERT INTO apps (id, stage, note, cv, changed) VALUES (?1, COALESCE(?2,'sent'), COALESCE(?3,''), ?4, CASE WHEN ?2 IS NULL THEN '' ELSE ?5 END)
+        ON CONFLICT(id) DO UPDATE SET stage=COALESCE(?2,stage), note=COALESCE(?3,note), cv=CASE WHEN ?6 THEN ?4 ELSE cv END, changed=CASE WHEN ?2 IS NULL THEN changed ELSE ?5 END`).bind(id, stage, note, cv ?? null, new Date().toISOString(), cv === undefined ? 0 : 1).run();
       return json({ ok: true });
     }
     if (pathname === '/api/refresh' && req.method === 'POST') { await start(env.DB, 'manual'); return json(await step(env.DB, env)); }
