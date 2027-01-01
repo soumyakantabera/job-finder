@@ -1,7 +1,8 @@
 import type { Job } from '../shared/keywords';
 export type Run = { id: number; kind: string; started: string; finished: string | null; added: number | null; closed: number | null };
 export type Data = { jobs: Job[]; feeds: { source: string; error: string | null }[]; runs: Run[]; adsLeft: number; noKey: string[] };
-export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number };
+export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number; agencies?: Agency[] };
+export type Agency = { source: string; listed: boolean; page: number; pages: number; opened: number; total: number };
 
 export const PREVIEW = import.meta.env.MODE === 'preview';
 export const store = {

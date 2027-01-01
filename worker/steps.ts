@@ -16,7 +16,8 @@ const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wai
 const WAIT_MIN = 15;       // after a site fails or says "too many requests"
 const MAX_FAILS = 3;       // then that agency is left for the next refresh
 
-export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number };
+export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number; agencies?: Agency[] };
+export type Agency = { source: string; listed: boolean; page: number; pages: number; opened: number; total: number };
 type Feed = { source: string; run: number; cursor: number; found: number; fails: number; error: string | null; wait_until: string | null; day: string | null };
 
 /** Agencies, plus the search engines that have a key. */
@@ -67,8 +68,15 @@ export async function step(db: D1Database, keys: Keys): Promise<Progress> {
 
 async function left(db: D1Database, run: number, keys: Keys) {
   const on = enabled(keys);
-  const r = await db.prepare(`SELECT (SELECT count(*) FROM feeds WHERE run=?1 AND source IN (SELECT value FROM json_each(?2))) done, (SELECT count(*) FROM jobs WHERE state='queued') ads`).bind(run, JSON.stringify(on)).first<{ done: number; ads: number }>();
-  return { agenciesLeft: on.length - r!.done, adsLeft: r!.ads };
+  const [feeds, ads] = await db.batch<any>([
+    db.prepare('SELECT source, run, cursor FROM feeds'),
+    db.prepare(`SELECT source, count(*) total, sum(state<>'queued') opened FROM jobs WHERE run=? OR state='queued' GROUP BY source`).bind(run),
+  ]);
+  const agencies: Agency[] = on.map(source => {
+    const f = feeds.results.find(x => x.source === source), a = ads.results.find(x => x.source === source);
+    return { source, listed: f?.run === run, page: f?.run === run ? 0 : f?.cursor ?? 0, pages: SOURCE[source]?.pages.length ?? API[source].count, opened: a?.opened ?? 0, total: a?.total ?? 0 };
+  });
+  return { agencies, agenciesLeft: agencies.filter(a => !a.listed).length, adsLeft: agencies.reduce((n, a) => n + a.total - a.opened, 0) };
 }
 
 async function finish(db: D1Database, run: number) {
