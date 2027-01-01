@@ -1,3 +1,4 @@
+import { explain, type Problem } from '../shared/errors';
 import { toAd, withoutCopies, type Job } from '../shared/keywords';
 export type Run = { id: number; kind: string; started: string; finished: string | null; added: number | null; closed: number | null };
 export type Data = { jobs: Job[]; feeds: { source: string; error: string | null }[]; runs: Run[]; adsLeft: number; noKey: string[] };
@@ -10,18 +11,30 @@ export const store = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } },
 };
 export class WrongPasscode extends Error {}
+export class ServerError extends Error { constructor(public problem: Problem) { super(problem.title); } }
+export type Logged = Problem & { at: string; what: string };
+/** The last 20 problems, kept in this browser. */
+export const problems = (): Logged[] => { try { return JSON.parse(store.get('problems') ?? '[]'); } catch { return []; } };
+function log(p: Problem, path: string) {
+  const what = path.startsWith('/api/mark') ? 'Saving a mark' : /refresh|step/.test(path) ? 'Refreshing' : path.startsWith('/api/texts') ? 'Loading ad texts' : path.startsWith('/api/reread') ? 'Reading ad texts again' : 'Loading the ads';
+  store.set('problems', JSON.stringify([{ ...p, what, at: new Date().toISOString() }, ...problems()].slice(0, 20)));
+}
 
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** When the server is over its limit for a moment (5xx), waits and tries again. */
 async function api<T>(path: string, body?: unknown, tries = 4): Promise<T> {
-  const again = async (e: Error) => { if (tries <= 1) throw e; await pause((5 - tries) * 2500); return api<T>(path, body, tries - 1); };
+  const failed = async (p: Problem, retry: boolean): Promise<T> => {
+    if (retry && tries > 1) { await pause((5 - tries) * 2500); return api<T>(path, body, tries - 1); }
+    log(p, path); throw new ServerError(p);
+  };
   let r: Response;
-  try { r = await call(path, body); } catch { return again(new Error('No connection to the server.')); }
-  if (r.status >= 500 && !(r.headers.get('content-type') ?? '').includes('json')) return again(new Error('The server is over its limit. Wait a minute and reload the page.'));
-  const d = await r.json().catch(() => ({})) as any;
-  if (r.status === 401) throw new WrongPasscode(d.error);
-  if (!r.ok) throw new Error(d.error ?? `The server answered ${r.status}.`);
-  return d;
+  try { r = await call(path, body); } catch { return failed(explain(0, '', 'OFFLINE'), true); }
+  const text = await r.text().catch(() => '');
+  if (r.ok) try { return JSON.parse(text); } catch { return failed(explain(503), true); }
+  let code = ''; try { code = JSON.parse(text).code ?? ''; } catch { /* Cloudflare's own error page */ }
+  const p = explain(r.status, text.slice(0, 4000), code);
+  if (r.status === 401) throw new WrongPasscode(p.title);
+  return failed(p, r.status >= 500 && code !== 'NO_PASSCODE' && !/LIMIT|1027/.test(p.code + code));
 }
 /** Reads a long list page by page. */
 async function pages(path: string): Promise<Job[]> {

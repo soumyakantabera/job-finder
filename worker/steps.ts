@@ -2,6 +2,7 @@ import type { Stored } from '../shared/keywords.ts';
 import { flags, matchRoles } from './match.ts';
 import { locateTail, near } from './geo.ts';
 import { readAd, toJob } from './parse.ts';
+import { agencyError } from '../shared/errors.ts';
 import { analyse, VERSION } from '../shared/text.ts';
 import { API, type Keys } from './apis.ts';
 import { SOURCE, UA } from './sources.ts';
@@ -99,12 +100,12 @@ async function readFeed(db: D1Database, source: string, run: { id: number; start
       if (i) await wait(1000);
       const r = await get(url);
       if (r.status === 404 && pages.length > 5) { await r.body?.cancel(); continue; } // no ads for this word and region
-      if (!r.ok) { await r.body?.cancel(); throw new Error(r.status === 429 ? 'The site asked for a pause' : `The site answered ${r.status}`); }
+      if (!r.ok) { await r.body?.cancel(); throw new Error(String(r.status)); }
       for (const x of read(await r.text())) found.set(x.id, x);
     }
     const total = (cursor ? f!.found : 0) + found.size, done = cursor + batch.length >= pages.length;
     // An empty feed means the site changed, not that every job closed.
-    if (done && !total) throw new Error('No matching ads in the feed: the site may have changed');
+    if (done && !total) throw new Error('EMPTY');
     if (found.size) await db.prepare(
       `INSERT INTO jobs (id, source, url, state, run, first_seen, last_seen)
        SELECT json_extract(value,'$.id'), ?1, json_extract(value,'$.url'), 'queued', ?4, ?2, ?2 FROM json_each(?3) WHERE true
@@ -121,7 +122,7 @@ async function readFeed(db: D1Database, source: string, run: { id: number; start
     if (done && source === 'manpower') await db.prepare(`UPDATE jobs SET state='queued', tries=0 WHERE source='manpower' AND state='open' AND run<?1 AND rowid%4=?2`).bind(run.id, Math.floor(Date.now() / 864e5) % 4).run();
     if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state IN ('open','queued') AND last_seen < ?3`).bind(t.slice(0, 10), source, run.started).run();
     return `${source} read`;
-  } catch (e) { return failed(db, source, run, f, (e as Error).message); }
+  } catch (e) { return failed(db, source, run, f, agencyError(e)); }
 }
 
 async function failed(db: D1Database, source: string, run: { id: number }, f: Feed | undefined, message: string) {
@@ -147,9 +148,9 @@ async function readApi(db: D1Database, source: string, keys: Keys, run: { id: nu
     if (i > cursor) await wait(500);
     try {
       const r = await fetch(api.request(i, keys), { signal: AbortSignal.timeout(25_000) });
-      if (!r.ok) { await r.body?.cancel(); problem = r.status === 429 ? 'Its request limit is used up' : r.status === 401 || r.status === 403 ? 'It refused the key' : `It answered ${r.status}`; break; }
+      if (!r.ok) { await r.body?.cancel(); problem = r.status === 429 ? 'LIMIT' : r.status === 401 || r.status === 403 ? 'KEY' : String(r.status); break; }
       for (const x of api.read(await r.text())) items.set(x.job.id, x);
-    } catch { problem = 'It gave no readable answer'; break; } // the address holds the key, so the original message is not kept
+    } catch { problem = 'FORMAT'; break; } // the address holds the key, so the original message is not kept
   }
   // Save what arrived before any problem.
   for (const x of items.values()) understand(x.job, x.text);

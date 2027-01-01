@@ -125,3 +125,12 @@ test('repeats are hidden, other towns stay', () => {
   assert.deepEqual(ids([x('1', { mark: 'applied' }), x('2', { posted: '2026-12-21' })]), ['1']); assert.deepEqual(ids([x('1', { nlp: analyse('') }), x('2', { nlp: analyse('') })]), ['1', '2']);
   assert.deepEqual(blocks('Requisiti\nnull\n- SAP\n- SAP').map(b => b.kind), ['head', 'item']);
 });
+
+import { explain, agencyError, agencyReason } from '../shared/errors.ts';
+test('error codes have a reason', () => {
+  assert.deepEqual([explain(503, 'error code: 1102').code, explain(503, 'error code: 1102').title], ['503 / 1102', 'Computing limit reached']);
+  assert.equal(explain(429, '<title>Error 1027</title> error code: 1027').title, 'Daily request limit reached'); assert.equal(explain(500, '', 'DB').title, 'Database problem');
+  assert.equal(explain(0, '', 'OFFLINE').code, 'OFFLINE'); assert.equal(explain(522).title, 'Server not available'); assert.equal(explain(404).title, 'Not found');
+  assert.equal(agencyError(new Error('503')), '503'); assert.equal(agencyError(Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })), 'TIMEOUT'); assert.equal(agencyError(new TypeError('fetch failed')), 'NETWORK');
+  for (const c of ['403', '429', '503', '521', 'EMPTY', 'TIMEOUT', '418']) assert.ok(agencyReason(c).length > 10);
+});

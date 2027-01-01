@@ -26,9 +26,19 @@ async function allowed(req: Request, env: Env) {
 
 export default {
   async fetch(req, env) {
+    try { return await answer(req, env); } catch (e) {
+      const m = String((e as Error)?.message ?? e), db = /D1_|SQLITE/i.test(m);
+      console.error(new URL(req.url).pathname, m);
+      return json({ error: 'The server failed', code: db ? (/limit|exceeded|quota/i.test(m) ? 'DB_LIMIT' : 'DB') : '1101' }, 500);
+    }
+  },
+  async scheduled(_c, env) { console.log(JSON.stringify(await tick(env.DB, env))); },
+} satisfies ExportedHandler<Env>;
+
+async function answer(req: Request, env: Env): Promise<Response> {
     const { pathname, searchParams } = new URL(req.url);
     if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
-    if (!env.APP_PASSCODE) return json({ error: 'Set a passcode first: npx wrangler secret put APP_PASSCODE' }, 503);
+    if (!env.APP_PASSCODE) return json({ error: 'No passcode is set', code: 'NO_PASSCODE' }, 503);
     if (!(await allowed(req, env))) return json({ error: 'Wrong passcode' }, 401);
 
     const today = new Date().toISOString().slice(0, 10), after = Number(searchParams.get('after')) || 0;
@@ -64,6 +74,4 @@ export default {
     if (pathname === '/api/reread' && req.method === 'POST') return json({ left: await reread(env.DB) });
     if (pathname === '/api/step' && req.method === 'POST') return json(await step(env.DB, env));
     return json({ error: 'Not found' }, 404);
-  },
-  async scheduled(_c, env) { console.log(JSON.stringify(await tick(env.DB, env))); },
-} satisfies ExportedHandler<Env>;
+}

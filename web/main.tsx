@@ -2,7 +2,8 @@ import { createRoot } from 'react-dom/client';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
 import { blocks, EXP_NAME, LEVEL_NAME, TOOLS, VERSION, type Exp } from '../shared/text';
-import { load, mark, reread, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
+import { agencyReason, type Problem } from '../shared/errors';
+import { load, mark, reread, problems, ServerError, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
 import { Icon, type IconName } from './icon';
 import './style.css';
 
@@ -75,8 +76,18 @@ function Group({ g, set }: { g: Section; set(id: string, m: string | null): void
 const Opt = ({ on, flip: f, n, children }: { on: boolean; flip(): void; n?: number; children: ReactNode }) =>
   <label className="opt"><input type="checkbox" checked={!!on} onChange={f} /><span>{children}</span>{n !== undefined && <em>{n}</em>}</label>;
 
+const asProblem = (e: unknown, what = ''): string | Problem => (e instanceof ServerError ? { ...e.problem, title: what ? `${what}: ${e.problem.title.toLowerCase()}` : e.problem.title } : `${what ? `${what}: ` : ''}${(e as Error).message}`);
+const ErrorNote = ({ e, close }: { e: string | Problem; close?: () => void }) => <div className="note err problem" role="alert"><div>{typeof e === 'string' ? e : <><b>Error {e.code}: {e.title}</b><span>Reason: {e.reason}</span><span>What to do: {e.fix}</span></>}</div>{close && <button className="btn small" onClick={close}>Close</button>}</div>;
+
+function Problems() {
+  const [list, setList] = useState(problems);
+  return list.length ? <details className="box log"><summary>Recent problems <span className="n">{list.length}</span></summary>
+    {list.map((p, i) => <div key={i} className="backup"><div><b>{time(p.at)}, error {p.code}: {p.title}</b><span className="hint">{p.what}. {p.reason} {p.fix}</span></div></div>)}
+    <button className="more" onClick={() => { store.set('problems', '[]'); setList([]); }}>Clear this list</button></details> : null;
+}
+
 function App() {
-  const [data, setData] = useState<Data | null>(null), [backup, setBackup] = useState<{ id: number; jobs: Job[] } | null>(null), [err, setErr] = useState(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
+  const [data, setData] = useState<Data | null>(null), [backup, setBackup] = useState<{ id: number; jobs: Job[] } | null>(null), [err, setErr] = useState<string | Problem>(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
   const [tab, setTab] = useState<Tab>('home'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
   const [cities, setCities] = kept('cities', CITIES.map(c => c.id) as string[]), [roles, setRoles] = kept('roles', USUAL), [agencies, setAgencies] = kept('sources', Object.keys(SOURCES));
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
@@ -87,12 +98,13 @@ function App() {
 
   const reload = useCallback(async () => {
     try { const d = await load(); setData(d); setGate(false); setErr(''); return d; }
-    catch (e) { if (e instanceof WrongPasscode) { setGate(true); if (store.get('passcode')) setErr('That passcode is not right.'); } else setErr((e as Error).message); }
+    catch (e) { if (e instanceof WrongPasscode) { setGate(true); if (store.get('passcode')) setErr('That passcode is not right.'); } else setErr(asProblem(e)); }
   }, []);
   // Moves the refresh forward while the page is open. If it is closed, the timer finishes the work.
   const run = useCallback(async (first: () => Promise<Progress>) => {
     if (loop.current) return;
     loop.current = true;
+    let failed: string | Problem = '';
     try {
       for (let p = await first(), i = 0; ; p = await nextStep()) {
         if (!p.running) break;
@@ -100,8 +112,9 @@ function App() {
         if (++i % 3 === 0) await reload();
         if (p.waiting) await new Promise(r => setTimeout(r, 20_000));
       }
-    } catch (e) { setErr(`The refresh stopped: ${(e as Error).message} It goes on by itself in a few minutes.`); }
+    } catch (e) { failed = asProblem(e); }
     loop.current = false; setProg(null); setTotal(0); await reload();
+    if (failed) setErr(typeof failed === 'string' ? failed : { ...failed, fix: `${failed.fix} The refresh goes on by itself every 5 minutes.` });
   }, [reload]);
   useEffect(() => { reload().then(d => { if (d && !PREVIEW && d.runs[0] && !d.runs[0].finished) run(nextStep); }); }, [reload, run]);
   // After the text rules change, stored ads are processed again in small groups.
@@ -158,7 +171,7 @@ function App() {
       setBackup(x => x && { ...x, jobs: swap(x.jobs) });
     };
     put(m, m ? inDays(0) : null); setUndo(again ? { id, title: j.title, was, now: m } : null);
-    mark(id, m).catch(e => { put(was, on); setUndo(null); setErr(`Not saved: ${e.message}`); });
+    mark(id, m).catch(e => { put(was, on); setUndo(null); setErr(asProblem(e, 'Not saved')); });
   }, []);
   const download = async (list: Job[], name: string, about: object = {}, step?: (n: number) => void) => {
     try {
@@ -169,18 +182,18 @@ function App() {
         status: j.mark ? `${j.mark[0].toUpperCase()}${j.mark.slice(1)}` : '', statusDate: j.markedOn, url: j.url, text: t[j.id] ?? '' }));
       const url = URL.createObjectURL(new Blob([JSON.stringify({ ...about, exported: inLocal(new Date()), count: ads.length, ads }, null, 1)], { type: 'application/json' }));
       Object.assign(document.createElement('a'), { href: url, download: `jobs-${name}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch (e) { setErr(`Not downloaded: ${(e as Error).message}`); }
+    } catch (e) { setErr(asProblem(e, 'Not downloaded')); }
   };
 
   if (gate) return <form className="gate" onSubmit={e => { e.preventDefault(); store.set('passcode', code); reload(); }}>
-    <h1>JobFinder by Soumyakanta Bera</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <div className="note err" role="alert">{err}</div>}</form>;
+    <h1>JobFinder by Soumyakanta Bera</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <ErrorNote e={err} />}</form>;
 
   const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
     <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={here.filter(j => okCity(j) && okAgency(j) && okText(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
   return <>
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
-      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (!prog.agencies ? 'Starting the refresh…' : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `${prog.adsLeft.toLocaleString('en-GB')} ads left to open`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : 'Loading…'}</span>
+      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (!prog.agencies ? 'Starting the refresh…' : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `${prog.adsLeft.toLocaleString('en-GB')} ads left to open`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
       <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
     </div>
       <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
@@ -203,7 +216,7 @@ function App() {
         {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}
       </details>}
       <main>
-        {err && <p className="note err" role="alert">{err}</p>}
+        {err && <ErrorNote e={err} close={() => setErr('')} />}
         {tab === 'indeed' ? <Indeed cities={cities} roles={roles} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
           <div className="bar">
             <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
@@ -233,7 +246,7 @@ function Indeed({ cities, roles }: { cities: string[]; roles: string[] }) {
 }
 
 const dayMonth = (d: Date, year = false) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(year && { year: 'numeric' }) });
-function Backups({ data, download, fail }: { data: Data; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string): void }) {
+function Backups({ data, download, fail }: { data: Data; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string | Problem): void }) {
   const [busy, setBusy] = useState(''), [note, setNote] = useState('');
   const list = periods().map(p => ({ ...p, name: `${inLocal(p.from)}-to-${inLocal(p.lastDay)}`, runs: data.runs.filter(r => new Date(r.started) >= p.from && new Date(r.started) < p.to) })).filter(p => p.runs.length);
   const get = async (p: (typeof list)[number]) => {
@@ -242,10 +255,10 @@ function Backups({ data, download, fail }: { data: Data; download(l: Job[], name
       const ads: Job[] = [];
       for (const r of [...p.runs].reverse()) if (r.added !== 0) ads.push(...await runAds(r.id));
       await download(ads, p.name, { period: { from: inLocal(p.from), to: inLocal(p.lastDay) } }, n => setNote(`${n} of ${ads.length} ads…`));
-    } catch (e) { fail(`Not downloaded: ${(e as Error).message}`); }
+    } catch (e) { fail(asProblem(e, 'Not downloaded')); }
     setBusy('');
   };
-  return <section className="box"><header><h2>Backups</h2><span className="hint">one file for each {CLEAR_DAYS / 7} weeks, all ads with full text and your Saved, Applied or Skipped status</span></header>
+  return <section className="box"><header className="wrap"><h2>Backups</h2><span className="hint">one file for each {CLEAR_DAYS / 7} weeks, all ads with full text and your Saved, Applied or Skipped status</span></header>
     {list.map(p => { const now = p.to > new Date(), live = p.runs.some(r => !r.finished), n = p.runs.reduce((a, r) => a + (r.added ?? data.jobs.filter(j => j.run === r.id).length), 0);
       return <div className="backup" key={p.name}><div><b>{dayMonth(p.from, p.from.getFullYear() !== p.lastDay.getFullYear())} to {dayMonth(p.lastDay, true)}</b><span className="hint">{n.toLocaleString('en-GB')} ads{live ? ' so far, a refresh is running' : ''}. {now ? `On Home until ${dayMonth(p.to)}, still growing` : 'Cleared from Home'}</span></div>
         <button className="btn" disabled={!!busy || PREVIEW} title={PREVIEW ? 'Works on your own site' : undefined} onClick={() => get(p)}><Icon n={busy === p.name ? 'refresh' : 'download'} spin={busy === p.name} />{busy === p.name ? note : 'Download JSON'}</button></div>; })}
@@ -253,12 +266,12 @@ function Backups({ data, download, fail }: { data: Data; download(l: Job[], name
 }
 
 type Backup = { id: number; jobs: Job[] } | null;
-function History({ data, backup, setBackup, set, download, fail }: { data: Data | null; backup: Backup; setBackup(b: Backup): void; set(id: string, m: string | null): void; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string): void }) {
+function History({ data, backup, setBackup, set, download, fail }: { data: Data | null; backup: Backup; setBackup(b: Backup): void; set(id: string, m: string | null): void; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string | Problem): void }) {
   const [busy, setBusy] = useState(0), bad = data?.feeds.filter(f => f.error) ?? [], last = clearing().last;
-  const open = (id: number) => { if (backup?.id === id) return setBackup(null); setBusy(id); runAds(id).then(jobs => setBackup({ id, jobs }), e => fail(`Backup not loaded: ${e.message}`)).finally(() => setBusy(0)); };
+  const open = (id: number) => { if (backup?.id === id) return setBackup(null); setBusy(id); runAds(id).then(jobs => setBackup({ id, jobs }), e => fail(asProblem(e, 'Backup not loaded'))).finally(() => setBusy(0)); };
   return <>
     <p className="note">The site refreshes once a day, from 6:00 Italian time. Every {CLEAR_DAYS / 7} weeks Home is emptied, but nothing is deleted: every ad stays here.</p>
-    {bad.map(f => <p key={f.source} className="note err">{SOURCES[f.source]}: {f.error}. Its ads may be out of date.</p>)}
+    {bad.map(f => <p key={f.source} className="note err"><b>{SOURCES[f.source]} ({f.error}):</b> {agencyReason(f.error!)}. Its ads may be out of date. The site tries again at the next refresh.</p>)}
     {data?.noKey.map(s => <p key={s} className="note">{SOURCES[s]} is off because it has no key yet. The README shows how to add one.</p>)}
     {data && <Backups data={data} download={download} fail={fail} />}
     <h2 className="sub">Refresh by refresh</h2>
@@ -271,6 +284,7 @@ function History({ data, backup, setBackup, set, download, fail }: { data: Data 
           {groups.map(g => <Group key={g.id} g={g} set={set} />)}{!groups.length && <div className="box empty">No ads here.</div>}</div>}
       </section>;
     })}
+    <Problems />
   </>;
 }
 
