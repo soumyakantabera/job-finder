@@ -83,3 +83,15 @@ test('Home clears every 14 days at 6:00', () => {
   assert.equal(c('2027-04-09T06:30'), '4/9 6 -> 4/23 6'); // after the clocks change
   assert.equal(c('2027-04-09T05:30'), '3/26 6 -> 4/9 6');
 });
+
+import { readAd } from '../worker/parse.ts';
+import { SOURCE } from '../worker/sources.ts';
+test('ads with stray characters can be read', () => {
+  const ad = (t: string) => readAd(`<script type="application/ld+json">{"@type":"JobPosting","title":"${t}"}</script>`)?.title;
+  assert.equal(ad('Impiegata\\o Amministrativo\\a'), 'Impiegata\\o Amministrativo\\a'); assert.equal(ad('Riga\nnuova'), 'Riga nuova');
+  assert.equal(ad('Dice \\"ok\\" \\u00e8 \\o'), 'Dice "ok" è \\o'); assert.equal(ad('C:\\\\dir \\o'), 'C:\\dir \\o');
+});
+test('Manpower topic pages', () => {
+  const html = '<html><h2 class="title manpower"><a aria-label="x" href="/it/annuncio-lavoro/a/contabilita/addettoacontabilitaebilancio/1078434">Addetto/a Contabilit&agrave; e bilancio</a></h2><h2><a href="/it/annuncio-lavoro/a/b/saldatore/1078435">Saldatore</a></h2>';
+  assert.deepEqual(SOURCE.manpower.read(html).map(x => x.id), ['manpower:1078434']);
+});

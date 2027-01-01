@@ -106,6 +106,8 @@ async function readFeed(db: D1Database, source: string, run: { id: number; start
       `INSERT INTO feeds (source, run, cursor, found) VALUES (?1,?2,?3,?4)
        ON CONFLICT(source) DO UPDATE SET run=CASE WHEN ?2>0 THEN ?2 ELSE run END, cursor=?3, found=?4, fails=CASE WHEN ?2>0 THEN 0 ELSE fails END, error=NULL, wait_until=NULL`
     ).bind(source, done ? run.id : 0, done ? 0 : cursor + batch.length, total).run();
+    // Manpower's list keeps expired ads, so each open ad is looked at again every 4 days.
+    if (done && source === 'manpower') await db.prepare(`UPDATE jobs SET state='queued', tries=0 WHERE source='manpower' AND state='open' AND run<?1 AND rowid%4=?2`).bind(run.id, Math.floor(Date.now() / 864e5) % 4).run();
     if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state IN ('open','queued') AND last_seen < ?3`).bind(t.slice(0, 10), source, run.started).run();
     return `${source} read`;
   } catch (e) { return failed(db, source, run, f, (e as Error).message); }
@@ -172,7 +174,12 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
           return false;
         }
         if (!r.ok) { await r.body?.cancel(); throw new Error(String(r.status)); }
-        const ad = readAd(await r.text());
+        const html = await r.text();
+        if (/<title[^>]*>\s*Scaduto\b/.test(html)) { // Manpower keeps expired ads online and in its list. A past closing date stops them from being opened again.
+          save.push(db.prepare(`UPDATE jobs SET state=CASE WHEN data IS NULL THEN 'rejected' ELSE 'closed' END, closed_on=?1, closes=date(?1,'-1 day') WHERE id=?2`).bind(today, id));
+          return true;
+        }
+        const ad = readAd(html);
         if (!ad) throw new Error('no job data');
         ({ job, text } = toJob(id, source, url, ad));
       }
@@ -180,7 +187,7 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
       save.push(db.prepare(`UPDATE jobs SET state=?, closed_on=?, posted=?, closes=?, data=?, full_text=? WHERE id=?`)
         .bind(!keep ? 'rejected' : late ? 'closed' : 'open', keep && late ? today : null, job.posted, job.closes, keep ? JSON.stringify(job) : null, keep ? text : null, id));
     } catch {
-      save.push(db.prepare(`UPDATE jobs SET tries=tries+1, state=CASE WHEN tries>=2 THEN 'rejected' ELSE state END WHERE id=?`).bind(id));
+      save.push(db.prepare(`UPDATE jobs SET tries=tries+1, state=CASE WHEN tries<2 THEN state WHEN data IS NULL THEN 'rejected' ELSE 'closed' END, closed_on=CASE WHEN tries>=2 AND data IS NOT NULL THEN ? ELSE closed_on END WHERE id=?`).bind(today, id));
     }
     return true;
   };

@@ -1,6 +1,6 @@
 import { matchRoles } from './match.ts';
 import { locate, locateTail, near, provinceOf } from './geo.ts';
-import { unescape } from './parse.ts';
+import { plain, unescape } from './parse.ts';
 
 export type Found = { id: string; url: string; lastmod: string };
 type Source = { pages: string[]; read(body: string): Found[] };
@@ -20,6 +20,9 @@ const decode = (s: string) => { try { return decodeURIComponent(s); } catch { re
 const parts = (url: string) => new URL(url).pathname.split('/').filter(Boolean).map(decode);
 const tooFar = (town: string, province?: string) => { const p = locate([town], province); return !!p && !Object.keys(near(p)).length; };
 const sixtyDaysAgo = () => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+
+// Manpower's sitemap can lag behind for days, so its topic pages (18 ads each, newest first) are read too.
+const MANPOWER: [string, number][] = [['contabilita', 3], ['amministrazione', 5], ['finance', 2], ['legal', 1], ['acquisti', 2], ['customer-care', 2], ['hr', 2]];
 
 const MP_WORDS = ['contabile', 'accountant', 'controller', 'financial-analyst', 'finance', 'credit', 'tesoreria', 'tax', 'audit', 'risk', 'compliance', 'business-analyst', 'data-analyst', 'back-office', 'corporate-finance', 'buyer', 'payroll', 'customer-service'];
 const MP_REGIONS = ['lombardia', 'piemonte', 'veneto', 'emilia-romagna'];
@@ -57,8 +60,11 @@ export const SOURCE: Record<string, Source> = {
     }),
   },
   manpower: {
-    pages: ['https://www.manpower.it/sitemap/italy/it-manpower/sitemap_job-offer.xml'],
-    read: b => { const since = sixtyDaysAgo(); return sitemap(b).flatMap(({ url, lastmod }) => {
+    pages: ['https://www.manpower.it/sitemap/italy/it-manpower/sitemap_job-offer.xml',
+      ...MANPOWER.flatMap(([topic, n]) => Array.from({ length: n }, (_, i) => `https://www.manpower.it/it/trova-lavoro/funzioni/${topic}${i ? `/p${i + 1}` : ''}`))],
+    read: b => { const since = sixtyDaysAgo();
+      if (!b.slice(0, 200).includes('<?xml')) return [...b.matchAll(/<h2[^>]*>\s*<a[^>]*href="(\/it\/annuncio-lavoro\/[^"?#]+\/(\d+))"[^>]*>([\s\S]*?)<\/a>/g)]
+        .filter(m => matchRoles(plain(m[3])).length).map(m => ({ id: `manpower:${m[2]}`, url: `https://www.manpower.it${m[1]}`, lastmod: '' })); return sitemap(b).flatMap(({ url, lastmod }) => {
       const p = parts(url), id = p[p.length - 1];
       return lastmod >= since && /^\d+$/.test(id) && matchRoles(p[p.length - 2]).length ? [{ id: `manpower:${id}`, url, lastmod }] : [];
     }); },

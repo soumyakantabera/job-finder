@@ -67,7 +67,8 @@ export function readAd(html: string): any | null {
   for (const m of html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
     if (!m[1].includes('JobPosting')) continue;
     let d: unknown;
-    try { d = JSON.parse(m[1]); } catch { try { d = JSON.parse(m[1].replace(/[\u0000-\u001f]+/g, ' ')); } catch { continue; } }
+    // Some ads hold line breaks or stray backslashes that JSON does not allow.
+    try { d = JSON.parse(m[1]); } catch { try { d = JSON.parse(m[1].replace(/[\u0000-\u001f]+/g, ' ').replace(/\\(?:(["\\/bfnrt]|u[0-9a-f]{4})|)/gi, (x, ok) => (ok ? x : '\\\\'))); } catch { continue; } }
     for (const j of walk(d)) return j;
   }
   return null;
