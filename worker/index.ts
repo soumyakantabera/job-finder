@@ -1,8 +1,9 @@
 import { CLEAR_DAYS, SOURCES } from '../shared/keywords.ts';
 import { enabled, reread, start, step, tick } from './steps.ts';
+import { sortAds } from './ai.ts';
 import type { Keys } from './apis.ts';
 
-type Env = Keys & { DB: D1Database; ASSETS: Fetcher; APP_PASSCODE?: string };
+type Env = Keys & { DB: D1Database; AI: Ai; ASSETS: Fetcher; APP_PASSCODE?: string };
 const MARKS = ['saved', 'applied', 'skipped'];
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -32,7 +33,7 @@ export default {
       return json({ error: 'The server failed', code: db ? (/limit|exceeded|quota/i.test(m) ? 'DB_LIMIT' : 'DB') : '1101' }, 500);
     }
   },
-  async scheduled(_c, env) { console.log(JSON.stringify(await tick(env.DB, env))); },
+  async scheduled(_c, env) { const p = await tick(env.DB, env); console.log(JSON.stringify(p)); if (!p.running) console.log(JSON.stringify(await sortAds(env.DB, env.AI))); },
 } satisfies ExportedHandler<Env>;
 
 async function answer(req: Request, env: Env): Promise<Response> {
@@ -50,11 +51,12 @@ async function answer(req: Request, env: Env): Promise<Response> {
     if (pathname === '/api/run' && req.method === 'GET') // everything one refresh found, also closed and cleared ads
       return sendAds(env.DB.prepare(adsPage('j.run = ?3')).bind(today, after, Number(searchParams.get('id')) || 0));
     if (pathname === '/api/state' && req.method === 'GET') {
-      const [feeds, runs, queue] = await env.DB.batch<any>([
+      const [feeds, runs, queue, sorting] = await env.DB.batch<any>([
         env.DB.prepare('SELECT source, error FROM feeds'), env.DB.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 400'), env.DB.prepare(`SELECT count(*) n FROM jobs WHERE state='queued'`),
+        env.DB.prepare('SELECT count(*) n FROM ai_sort WHERE answer IS NULL AND tries < 3'),
       ]);
       const on = enabled(env);
-      return json({ feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n, noKey: Object.keys(SOURCES).filter(s => !on.includes(s)) });
+      return json({ feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n, toSort: sorting.results[0].n, noKey: Object.keys(SOURCES).filter(s => !on.includes(s)) });
     }
     if (pathname === '/api/texts' && req.method === 'POST') {
       const ids = (await req.json<{ ids?: unknown }>().catch(() => null))?.ids;
@@ -72,6 +74,7 @@ async function answer(req: Request, env: Env): Promise<Response> {
     }
     if (pathname === '/api/refresh' && req.method === 'POST') { await start(env.DB, 'manual'); return json(await step(env.DB, env)); }
     if (pathname === '/api/reread' && req.method === 'POST') return json({ left: await reread(env.DB) });
+    if (pathname === '/api/sort' && req.method === 'POST') return json(await sortAds(env.DB, env.AI));
     if (pathname === '/api/step' && req.method === 'POST') return json(await step(env.DB, env));
     return json({ error: 'Not found' }, 404);
 }

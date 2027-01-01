@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS ai_sort (id TEXT NOT NULL, model TEXT NOT NULL, answer TEXT, sure REAL, raw TEXT, tries INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (id, model));

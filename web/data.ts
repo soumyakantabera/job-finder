@@ -1,7 +1,7 @@
 import { explain, type Problem } from '../shared/errors';
 import { toAd, withoutCopies, type Job } from '../shared/keywords';
 export type Run = { id: number; kind: string; started: string; finished: string | null; added: number | null; closed: number | null };
-export type Data = { jobs: Job[]; feeds: { source: string; error: string | null }[]; runs: Run[]; adsLeft: number; noKey: string[] };
+export type Data = { jobs: Job[]; feeds: { source: string; error: string | null }[]; runs: Run[]; adsLeft: number; toSort?: number; noKey: string[] };
 export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number; agencies?: Agency[] };
 export type Agency = { source: string; listed: boolean; page: number; pages: number; opened: number; total: number };
 
@@ -67,5 +67,6 @@ export async function texts(ids: string[]): Promise<Record<string, string>> {
   return out;
 }
 export const reread = () => api<{ left: number }>('/api/reread', {});
+export const sortNext = () => api<{ left: number; error?: string }>('/api/sort', {});
 export const refreshNow = () => api<Progress>('/api/refresh', {});
 export const nextStep = () => api<Progress>('/api/step', {});

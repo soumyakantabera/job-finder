@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
 import { blocks, EXP_NAME, LEVEL_NAME, TOOLS, VERSION, type Exp } from '../shared/text';
 import { agencyReason, type Problem } from '../shared/errors';
-import { load, mark, reread, problems, ServerError, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
+import { load, mark, reread, problems, sortNext, ServerError, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
 import { Icon, type IconName } from './icon';
 import './style.css';
 
@@ -124,6 +124,13 @@ function App() {
     tidying.current = true;
     (async () => { try { for (let i = 0; i < 200 && (await reread()).left > 0; i++); await reload(); } catch { /* the timer finishes it */ } })();
   }, [data, prog, reload]);
+
+  const sorting = useRef(false);
+  useEffect(() => { // ads waiting for the AI test
+    if (PREVIEW || prog || sorting.current || !data?.toSort) return;
+    sorting.current = true;
+    (async () => { try { for (let i = 0; i < 300; i++) { const r = await sortNext(); if (!r.left || r.error) break; } } catch { /* the timer finishes it */ } })();
+  }, [data, prog]);
 
   const base = useMemo(() => { // all filters except city, role and agency
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
