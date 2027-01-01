@@ -5,18 +5,19 @@ import { load, mark, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode,
 import { Icon, type IconName } from './icon';
 import './style.css';
 
-type Tab = 'open' | 'new' | 'saved' | 'applied' | 'archive' | 'skipped' | 'closed' | 'indeed' | 'history';
-const TABS: [Tab, string][] = [['new', 'New'], ['open', 'To check'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['closed', 'Closed'], ['indeed', 'Indeed'], ['history', 'Refreshes']];
-const TAB_ICON: Record<Tab, IconName> = { open: 'list', new: 'star', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', closed: 'history', indeed: 'search', history: 'refresh' };
+type Tab = 'home' | 'saved' | 'applied' | 'archive' | 'skipped' | 'closed' | 'indeed' | 'history';
+const TABS: [Tab, string][] = [['home', 'Home'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['closed', 'Closed'], ['indeed', 'Indeed'], ['history', 'Refreshes']];
+const TAB_ICON: Record<Tab, IconName> = { home: 'home', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', closed: 'history', indeed: 'search', history: 'refresh' };
 const old = (j: Job) => !!j.markedOn && j.markedOn < inDays(-ARCHIVE_DAYS);
 // Your own lists ignore the filters, so a job you marked never seems to be missing.
 const OWN: Tab[] = ['saved', 'applied', 'archive', 'skipped'];
 const inTab: Record<string, (j: Job) => boolean> = {
-  open: j => !j.mark && !j.closedOn, new: j => j.isNew && !j.mark && !j.closedOn, closed: j => !!j.closedOn && !j.mark,
+  home: j => !j.mark && !j.closedOn, // any mark, or closing, takes an ad off the home screen
+  closed: j => !!j.closedOn && !j.mark,
   saved: j => j.mark === 'saved', applied: j => j.mark === 'applied' && !old(j), archive: j => j.mark === 'applied' && old(j), skipped: j => j.mark === 'skipped',
 };
 const EMPTY: Record<string, string> = {
-  open: 'No ads match. Tick another city or role, or untick a “Hide” box.', new: 'Nothing new right now. The next refresh is tomorrow from 6:00, or press Refresh.',
+  home: 'Nothing left to check with these filters. Tick another city or role, or untick a “Hide” box.',
   saved: 'Press Save on an ad to keep it here.', applied: `Press Applied on an ad after you send your CV. After ${ARCHIVE_DAYS} days it moves to Archive.`, archive: `Jobs you applied to more than ${ARCHIVE_DAYS} days ago move here, grouped by month, with their full text.`, skipped: 'Ads you skip go here.', closed: 'Ads that close stay here with their full text.',
 };
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -60,11 +61,12 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
     </li>);
 });
 
-function Group({ name, jobs, set }: { name: string; jobs: Job[]; set(id: string, m: string | null): void }) {
-  const [max, setMax] = useState(10);
-  return <section className="box"><header><h2>{name}</h2><span className="n" style={{ margin: 0 }}>{jobs.length}</span></header>
-    <ol>{jobs.slice(0, max).map(j => <Row key={j.id} j={j} set={set} />)}</ol>
-    {jobs.length > max && <button className="more" onClick={() => setMax(max + 30)}><Icon n="more" />Show more ({jobs.length - max})</button>}</section>;
+type Section = { id: string; name: string; hint?: string; icon?: IconName; jobs: Job[]; none?: string };
+function Group({ g, set }: { g: Section; set(id: string, m: string | null): void }) {
+  const first = g.icon ? 5 : 10, [max, setMax] = useState(first);
+  return <section className={g.icon ? `box smart ${g.id}` : 'box'}><header>{g.icon && <Icon n={g.icon} />}<h2>{g.name}</h2><span className="n" style={{ margin: 0 }}>{g.jobs.length}</span>{g.hint && <span className="hint">{g.hint}</span>}</header>
+    {g.jobs.length ? <ol>{g.jobs.slice(0, max).map(j => <Row key={j.id} j={j} set={set} />)}</ol> : <p className="none">{g.none}</p>}
+    {g.jobs.length > max && <button className="more" onClick={() => setMax(max + 30)}><Icon n="more" />Show more ({g.jobs.length - max})</button>}</section>;
 }
 
 const Opt = ({ on, flip: f, n, children }: { on: boolean; flip(): void; n?: number; children: ReactNode }) =>
@@ -72,11 +74,12 @@ const Opt = ({ on, flip: f, n, children }: { on: boolean; flip(): void; n?: numb
 
 function App() {
   const [data, setData] = useState<Data | null>(null), [err, setErr] = useState(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
-  const [tab, setTab] = useState<Tab>('new'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
+  const [tab, setTab] = useState<Tab>('home'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
   const [cities, setCities] = kept('cities', CITIES.map(c => c.id) as string[]), [roles, setRoles] = kept('roles', USUAL), [agencies, setAgencies] = kept('sources', Object.keys(SOURCES));
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
   const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true });
-  const loop = useRef(false);
+  const loop = useRef(false), [undo, setUndo] = useState<{ id: string; title: string; was: string | null; now: string | null } | null>(null);
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(t); }, [undo]);
 
   const reload = useCallback(async () => {
     try { const d = await load(); setData(d); setGate(false); setErr(''); return d; }
@@ -108,10 +111,19 @@ function App() {
   const pick = (t: Tab) => OWN.includes(t) ? (data?.jobs ?? []).filter(j => inTab[t](j) && found(j)) : base.filter(j => inTab[t](j) && okCity(j) && okRole(j) && okAgency(j));
   const count = (t: Tab) => pick(t).length, mine = OWN.includes(tab);
   const here = inTab[tab] ? base.filter(inTab[tab]) : [];
-  const groups = useMemo(() => {
+  const groups = useMemo((): Section[] => {
     if (!inTab[tab]) return [];
-    const list = pick(tab).sort((a, b) =>
+    const all = pick(tab).sort((a, b) =>
       (sort === 'closes' ? (a.closes ?? '9').localeCompare(b.closes ?? '9') : sort === 'best' ? score(b) - score(a) : 0) || (b.posted ?? '').localeCompare(a.posted ?? ''));
+    let list = all;
+    const smart: Section[] = [];
+    if (tab === 'home' && all.length) { // each ad shows once, in the first section it fits
+      const take = (x: Omit<Section, 'jobs'>, ok: (j: Job) => boolean, most = Infinity) => { const jobs = list.filter(ok).slice(0, most), ids = new Set(jobs.map(j => j.id)); list = list.filter(j => !ids.has(j.id)); if (jobs.length || x.none) smart.push({ ...x, jobs }); };
+      take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
+      take({ id: 'closing', name: 'Closing soon', hint: 'in the next 3 days', icon: 'history' }, j => !!j.closes && j.closes <= inDays(3));
+      const best = [...list].sort((a, b) => score(b) - score(a)).filter(j => j.junior && (j.years ?? 0) < 2 && !j.fluentItalian).slice(0, 20).map(j => j.id);
+      take({ id: 'best', name: 'Best for you', hint: 'junior, under 2 years asked', icon: 'check' }, j => best.includes(j.id));
+    }
     if (tab === 'archive') {
       const months = [...new Set(list.map(j => j.markedOn!.slice(0, 7)))].sort().reverse();
       return months.map(m => ({ id: m, name: new Date(`${m}-15T12:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), jobs: list.filter(j => j.markedOn!.startsWith(m)) }));
@@ -119,13 +131,17 @@ function App() {
     // An ad shows once: under its first ticked role, or its closest ticked city.
     const key = (j: Job) => group === 'role' ? j.roles.find(r => roles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
     const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
-    return names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length);
+    return [...smart, ...names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length)];
   }, [data, q, base, tab, cities, roles, agencies, hide, sort, group]);
 
-  const set = useCallback((id: string, m: string | null) => {
-    let old: string | null = null;
-    const put = (v: string | null) => setData(d => d && { ...d, jobs: d.jobs.map(j => { if (j.id !== id) return j; if (v === m) old = j.mark; return { ...j, mark: v, markedOn: v ? inDays(0) : null }; }) });
-    put(m); mark(id, m).catch(e => { put(old); setErr(`Not saved: ${e.message}`); });
+  const jobs = useRef<Job[]>([]); jobs.current = data?.jobs ?? [];
+  const set = useCallback((id: string, m: string | null, again = true) => {
+    const j = jobs.current.find(x => x.id === id);
+    if (!j) return;
+    const was = j.mark, on = j.markedOn;
+    const put = (v: string | null, d: string | null) => setData(x => x && { ...x, jobs: x.jobs.map(y => (y.id === id ? { ...y, mark: v, markedOn: d } : y)) });
+    put(m, m ? inDays(0) : null); setUndo(again ? { id, title: j.title, was, now: m } : null);
+    mark(id, m).catch(e => { put(was, on); setUndo(null); setErr(`Not saved: ${e.message}`); });
   }, []);
   const download = async () => {
     try {
@@ -146,7 +162,7 @@ function App() {
       <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (prog.agenciesLeft ? `Reading agencies, ${prog.agenciesLeft} left` : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `Opening ads, ${prog.adsLeft} left`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : 'Loading…'}</span>
       <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
     </div>
-      <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className={`n${id === 'new' && count(id) ? ' hot' : ''}`}>{count(id)}</span>}</button>)}</div>
+      <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
     </div>
     {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
     <div className={mine ? 'page wide' : 'page'}>
@@ -168,13 +184,13 @@ function App() {
             <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>
             <select id="sort" aria-label="Order" value={sort} onChange={e => setSort(e.target.value)}><option value="best">Best match</option><option value="new">Newest</option><option value="closes">Closing soon</option></select>
           </div>
-          {tab === 'new' && data && data.runs.length > 0 && <p className="note home"><span>{count('new')} new {count('new') === 1 ? 'ad' : 'ads'} in the last 24 hours. {count('open')} in total still to check.</span><button className="btn" onClick={() => setTab('open')}><Icon n="list" />See all to check</button></p>}
-          {groups.map(g => <Group key={`${tab}${group}${g.id}`} name={g.name} jobs={g.jobs} set={set} />)}
+          {groups.map(g => <Group key={`${tab}${group}${g.id}`} g={g} set={set} />)}
           {data && !groups.length && <div className="box empty">{data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
           {!PREVIEW && groups.length > 0 && <button className="btn" onClick={download}><Icon n="download" />Download these ads with full text</button>}
         </>}
       </main>
     </div>
+    <div className="toast" role="status">{undo && <div><span>{undo.now ? `Moved to ${undo.now[0].toUpperCase()}${undo.now.slice(1)}` : 'Back on Home'}: {undo.title}</span><button className="btn small" onClick={() => set(undo.id, undo.was, false)}><Icon n="undo" />Undo</button></div>}</div>
   </>;
 }
 

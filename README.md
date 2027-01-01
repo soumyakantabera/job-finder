@@ -37,6 +37,7 @@ The database `job-finder` already exists in your account, and your applied, save
 ## How it works
 
 - **Daily refresh:** starts at the first timer call after 6:00 Italian time. Work is done in small steps to stay inside Cloudflare's limits.
+- **Home:** new ads first, then ads closing within 3 days, the best matches, and the rest by role. Save, Applied, Skip or closing takes an ad off Home.
 - **New:** found by a refresh in the last 24 hours. After the very first refresh, the label goes by the posting date.
 - **History:** closed ads are marked, never deleted. The site lists those closed in the last 60 days, and all the ones you marked.
 - **Applied jobs:** an ad has one mark, so pressing Applied takes it out of Saved. After 30 days it moves to Archive, grouped by month, with its full text. Change `ARCHIVE_DAYS` in `shared/keywords.ts`.
