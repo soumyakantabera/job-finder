@@ -37,10 +37,12 @@ export function advise(j: Job, cvs: ReadCv[]): Advice {
   const sum = (l: string[]) => l.reduce((a, x) => a + weightOf(x), 0), total = sum(terms), workTotal = sum(work);
   const base = (f: Field) => { const t = CLOSE[from][f]; return byTitle ? t : sure * t + (1 - sure) * sum(work.filter(x => fieldOf(x) === f)) / workTotal; };
   const fit = (slot: Slot, cv?: ReadCv): Fit => {
-    const [f, l] = slot.split('-') as [Field, CvLang], has = cv ? terms.filter(x => cv.terms.has(x)) : [], share = cv && !byTitle && total ? sum(has) / total : null;
+    const [f, l] = slot.split('-') as [Field, CvLang], has = cv ? terms.filter(x => cv.terms.has(x)) : [], share = cv && !byTitle && terms.length > 3 ? sum(has) / total : null;
     return { slot, has, lacks: cv ? terms.filter(x => !cv.terms.has(x)) : [], share, score: (share === null ? base(f) : .6 * base(f) + .4 * share) * (l === lang ? 1 : .7) };
   };
   const top = (l: Fit[]) => l.sort((a, b) => b.score - a.score), ideal = top(SLOTS.map(s => fit(s)))[0];
   const mine = top(cvs.map(c => fit(c.slot, c)));
-  return { best: mine[0] ?? ideal, all: mine, ideal: ideal.slot, byTitle, uploaded: mine.length > 0 };
+  // Name the CV type that suits the job, also when it is not uploaded. Another language of the same type will do.
+  const type = (f: Fit) => f.slot.split('-')[0], own = mine.find(f => f.slot === ideal.slot) ?? mine.find(f => type(f) === type(ideal)), better = mine[0] && own && mine[0].score > own.score * 1.1 ? mine[0] : own;
+  return { best: better ?? ideal, all: mine, ideal: ideal.slot, byTitle, uploaded: !!better };
 }

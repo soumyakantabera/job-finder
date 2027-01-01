@@ -144,6 +144,7 @@ test('which CV to send', () => {
   assert.equal(advise(job('Impiegato amministrativo', ['admin'], duties), []).ideal, 'accounting-it');
   const it = readCv({ slot: 'accounting-it', md: duties }), en = readCv({ slot: 'finance-en', md: 'Budget, forecast, variance analysis, accounts payable, bank reconciliation' });
   const a = advise(job('Contabile', ['accounting'], duties), [en, it]); assert.equal(a.best.slot, 'accounting-it'); assert.equal(a.best.share, 1); assert.ok(a.all[1].has.includes('Reconciliation')); // across languages
+  const d = advise(job('Junior Data Analyst', ['data'], 'Analisi dei dati, dashboard, SQL, Python, reportistica'), [it]); assert.deepEqual([d.best.slot, d.uploaded, d.all[0].slot], ['data-it', false, 'accounting-it']); // right type, missing
   assert.equal(body('# x.pdf\n## Metadata\n- a\n\n## Contents\n### Page 1\nCiao'), 'Ciao');
 });
 import { town } from '../worker/apis.ts';

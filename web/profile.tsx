@@ -19,12 +19,12 @@ export function CvPanel({ j, cvs, fail }: { j: Job; cvs: ReadCv[]; fail(e: unkno
   const a = advise(j, cvs), b = a.best;
   return <section className="cvpanel"><h4>Which CV to send</h4>
     <p><CvFlag a={a} /> {a.uploaded && <button className="btn small" onClick={() => download(b.slot, fail)}><Icon n="download" />Download this CV</button>}</p>
-    {!a.uploaded && <p>Upload your CVs under Profile to see how well each one fits.</p>}
+    {!a.uploaded && <p>You have not uploaded this CV yet. Add it under Profile.{a.all[0] && ` The closest one you have is ${slotName(a.all[0].slot)}${a.all[0].share !== null ? `, ${pct(a.all[0].share)} match` : ''}.`}</p>}
     {a.uploaded && a.ideal !== b.slot && <p>A {slotName(a.ideal)} CV would fit better, but it is not uploaded.</p>}
     {a.byTitle && <p>This ad has too little text, so the choice comes from the job title.</p>}
     {b.has.length > 0 && <p><b>In the ad and in your CV:</b> {b.has.join(', ')}</p>}
     {b.lacks.length > 0 && a.uploaded && <p><b>In the ad, not in your CV:</b> {b.lacks.join(', ')}. Add one only if you have really done it.</p>}
-    {a.all.length > 1 && <p><b>Your other CVs:</b> {a.all.slice(1, 4).map(f => `${slotName(f.slot)}${f.share !== null ? ` ${pct(f.share)}` : ''}`).join(', ')}</p>}</section>;
+    {a.uploaded && a.all.length > 1 && <p><b>Your other CVs:</b> {a.all.filter(f => f.slot !== b.slot).slice(0, 3).map(f => `${slotName(f.slot)}${f.share !== null ? ` ${pct(f.share)}` : ''}`).join(', ')}</p>}</section>;
 }
 
 export function Profile({ cvs, read, reload, fail }: { cvs: Cv[] | null; read: ReadCv[]; reload(): Promise<unknown>; fail(e: unknown, what: string): void }) {
