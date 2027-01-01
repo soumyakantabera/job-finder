@@ -1,7 +1,7 @@
 // Text processing for Italian and English job ads: cleaning, sentences, experience, languages, tools, copies.
 // Raise VERSION after changing a rule: stored ads are then processed again by themselves.
 import { facts, topics } from './topics.ts';
-export const VERSION = 2;
+export const VERSION = 3;
 
 export type Exp = 'none' | 'short' | 'plus' | 'some' | 'years';
 export type Level = 'basic' | 'asked' | 'good' | 'strong' | 'plus';
@@ -85,7 +85,7 @@ function languages(all: string[]) {
 export const TOOLS: [string, RegExp][] = [
   ['Excel', /\bexcel\b/i], ['Office', /pacchetto office|microsoft office|\bms office\b|suite office|strumenti office|applicativi office|office 365/i], ['SAP', /\bSAP\b/], ['Zucchetti', /zucchetti|ad hoc revolution|\bmago\b/i], ['TeamSystem', /team ?system|\balyante\b|lynfa/i],
   ['Business Central', /business central|navision|dynamics nav\b/i], ['Dynamics 365', /dynamics (365|ax)\b/i], ['AS/400', /\bas ?\/? ?400\b/i], ['Oracle', /\boracle\b/i], ['JD Edwards', /jd ?edwards|\bjde\b/i], ['Power BI', /power ?bi\b/i], ['Tableau', /\btableau\b/i], ['Qlik', /\bqlik/i],
-  ['SQL', /\bsql\b/i], ['Python', /\bpython\b/i], ['VBA', /\bvba\b|\bmacro (di )?excel/i], ['Pivot tables', /\bpivot\b/i], ['Salesforce', /salesforce/i], ['CRM', /\bCRM\b/], ['ERP', /\bERP\b|gestional[ei] (contabil|aziendal)/i], ['Hyperion', /hyperion/i], ['Tagetik', /tagetik/i],
+  ['SQL', /\bsql\b/i], ['Python', /\bpython\b/i], ['VBA', /\bvba\b|\bmacro (di )?excel/i], ['Pivot tables', /\bpivot(\b|tabl)/i], ['Salesforce', /salesforce/i], ['CRM', /\bCRM\b/], ['ERP', /\bERP\b|gestional[ei] (contabil|aziendal)/i], ['Hyperion', /hyperion/i], ['Tagetik', /tagetik/i],
 ];
 
 /** Short fingerprint of a text, the same for two ads that differ only in spaces or punctuation. */

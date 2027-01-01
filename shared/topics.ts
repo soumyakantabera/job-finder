@@ -9,7 +9,7 @@ export const TOPICS: Topic[] = [
     ['General accounting', /contabilit\S{0,2} (generale|ordinaria|semplificata)|partita doppia|scritture contabili|registrazion\S+ contabil|general (ledger|accounting)|bookkeep|journal entr/],
     ['Supplier invoices', /ciclo (attivo e )?passiv|fattur\S+ (\S+ )?(fornitor|passiv)|(attiv[aeio] e|ed?) passiv[aeio]|contabilit\S{0,2} fornitor|accounts? payable|(supplier|vendor|purchase) invoice/],
     ['Customer invoices', /ciclo attiv|fattur\S+ (\S+ )?(attiv|client)|contabilit\S{0,2} client|emissione (di |delle )?fattur|accounts? receivable|(customer|sales) invoice|\bbilling\b/],
-    ['Reconciliation', /riconciliazion|reconcil/], ['Prima nota', /prima nota|petty cash/], ['VAT', /\biva\b|\bvat\b/], ['Intrastat', /intrastat|esterometro/],
+    ['Reconciliation', /riconcilia(zion|t|r)|reconcil/], ['Prima nota', /prima nota|petty cash/], ['VAT', /\biva\b|\bvat\b/], ['Intrastat', /intrastat|esterometro/],
     ['Tax filings', /\bf24\b|adempimenti (\S+ )?fiscal|dichiarazion\S+ (\S+ )?(fiscal|dei redditi)|tax (return|filing|complian)|\b730\b|certificazion\S+ unic/],
     ['Annual accounts', /\bbilanc[io]|financial statement|annual accounts|balance sheet/], ['Month-end closing', /chiusur\S+ (\S+ )?(contabil|mensil|period|trimestral|annual|infrannual|di bilancio|del bilancio|di fine)|(month|year|quarter)[- ]end|(monthly|annual|financial) clos/],
     ['Fixed assets', /cespit|fixed asset|ammortament|depreciation/], ['Accounting standards', /\bifrs\b|\bias\b|\boic\b|principi contabil|\bgaap\b|accounting standard/], ['E-invoicing', /fatturazione elettronica|\bsdi\b|e-?invoic|electronic invoic/],

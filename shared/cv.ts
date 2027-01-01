@@ -17,10 +17,19 @@ export type Advice = { best: Fit; all: Fit[]; ideal: Slot; byTitle: boolean; upl
 export const body = (md: string) => (md.split(/^## Contents\s*$/m)[1] ?? md).replace(/^#+ Page \d+\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 export const readCv = (c: Pick<Cv, 'slot' | 'md'>): ReadCv => { const n = analyse(c.md); return { slot: c.slot, terms: new Set([...n.topics, ...n.tools, ...Object.keys(n.lang)]) }; };
 
+/** Where a new file belongs: by its name, then by its text. */
+export function guessSlot(name: string, md: string): Slot {
+  const n = ` ${name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-zà-ù]+/g, ' ')} `, text = body(md), has = (re: RegExp) => (text.match(re) ?? []).length;
+  const lang: CvLang = / (en|eng|english|inglese) /.test(n) ? 'en' : / (it|ita|italian|italiano) /.test(n) ? 'it' : has(/\b(the|and|with|of|for)\b/gi) > has(/\b(di|e|con|della|per|il)\b/gi) ? 'en' : 'it';
+  const byName: [RegExp, Field][] = [[/ (account\w*|contab\w*|amministra\w*) /, 'accounting'], [/ (financ\w*|finanz\w*|fpa|controll\w*) /, 'finance'], [/ (data|dati|analytics|bi) /, 'data'], [/ (general\w*|base|standard) /, 'general']];
+  const top = text.slice(0, 700).toLowerCase(), byTop: [RegExp, Field][] = [[/accountant|contabil|accounting/, 'accounting'], [/data analyst|analista dati|business intelligence/, 'data'], [/controller|financial analyst|finanziari|fp&a/, 'finance']];
+  return `${byName.find(([re]) => re.test(n))?.[1] ?? byTop.find(([re]) => re.test(top))?.[1] ?? 'general'}-${lang}`;
+}
+
 const ROLE_FIELD: Record<string, Field> = { accounting: 'accounting', apar: 'accounting', control: 'finance', fpa: 'finance', treasury: 'finance', credit: 'finance', risk: 'finance', insurance: 'finance', banks: 'finance', mna: 'finance', data: 'data', ba: 'data', graduate: 'finance', admin: 'general', buying: 'general', customer: 'general', hr: 'general' };
 /** How close each CV type is to the role that the title names. */
 const CLOSE: Record<Field, Record<Field, number>> = {
-  accounting: { accounting: 1, finance: .5, general: .4, data: .1 }, finance: { finance: 1, accounting: .5, general: .35, data: .35 },
+  accounting: { accounting: 1, finance: .6, general: .4, data: .1 }, finance: { finance: 1, accounting: .5, general: .35, data: .35 },
   data: { data: 1, finance: .4, general: .35, accounting: .1 }, general: { general: 1, accounting: .45, finance: .25, data: .15 },
 };
 export function titleField(j: Pick<Job, 'title' | 'roles'>): Field {
@@ -38,11 +47,13 @@ export function advise(j: Job, cvs: ReadCv[]): Advice {
   const base = (f: Field) => { const t = CLOSE[from][f]; return byTitle ? t : sure * t + (1 - sure) * sum(work.filter(x => fieldOf(x) === f)) / workTotal; };
   const fit = (slot: Slot, cv?: ReadCv): Fit => {
     const [f, l] = slot.split('-') as [Field, CvLang], has = cv ? terms.filter(x => cv.terms.has(x)) : [], share = cv && !byTitle && terms.length > 3 ? sum(has) / total : null;
-    return { slot, has, lacks: cv ? terms.filter(x => !cv.terms.has(x)) : [], share, score: (share === null ? base(f) : .6 * base(f) + .4 * share) * (l === lang ? 1 : .7) };
+    return { slot, has, lacks: cv ? terms.filter(x => !cv.terms.has(x)) : [], share, score: (share === null ? base(f) : .6 * base(f) + .4 * share) * (l === lang ? 1 : .5) };
   };
   const top = (l: Fit[]) => l.sort((a, b) => b.score - a.score), ideal = top(SLOTS.map(s => fit(s)))[0];
   const mine = top(cvs.map(c => fit(c.slot, c)));
-  // Name the CV type that suits the job, also when it is not uploaded. Another language of the same type will do.
-  const type = (f: Fit) => f.slot.split('-')[0], own = mine.find(f => f.slot === ideal.slot) ?? mine.find(f => type(f) === type(ideal)), better = mine[0] && own && mine[0].score > own.score * 1.1 ? mine[0] : own;
+  // The kind of job decides, because good CVs of one person name many of the same skills. Without that exact CV:
+  // the same type in the other language, or a better fit in the ad's language. Otherwise say that it is missing.
+  const type = (f: Fit) => f.slot.split('-')[0], exact = mine.find(f => f.slot === ideal.slot), other = mine.find(f => type(f) === type(ideal));
+  const better = exact ?? (other && mine[0].score > other.score ? mine[0] : other);
   return { best: better ?? ideal, all: mine, ideal: ideal.slot, byTitle, uploaded: !!better };
 }

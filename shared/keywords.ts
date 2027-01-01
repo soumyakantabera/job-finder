@@ -102,6 +102,7 @@ export type Job = {
   junior: boolean; senior: boolean; protectedOnly: boolean; years: number | null;
   fluentItalian: boolean; english: boolean;
   firstSeen: string; isNew: boolean; closedOn: string | null; mark: string | null; markedOn: string | null; run: number; nlp?: Nlp;
+  ai?: { role: string; sure: number; entry: number; italian: number } | null; other?: boolean;
 };
 
 /** Shows repeats once: the same text in the same town from one agency, or the same title, company and town from a search engine.
@@ -119,6 +120,8 @@ export const isInternship = (j: Pick<Job, 'title' | 'contract'>) => /internship/
 /** Turns a database row into an ad for the site. */
 export function toAd(r: any): Job {
   const dayAgo = new Date(Date.now() - 864e5).toISOString();
-  return { ...r.data, run: r.run, firstSeen: r.first_seen, closedOn: r.closed_on, mark: r.mark, markedOn: r.marked_on,
+  // When the AI is sure, its category replaces the one from the title's keywords.
+  const sure = r.ai && r.ai.sure >= .5, other = !!sure && r.ai.role === 'none', graduate = (r.data.roles as string[]).filter(x => x === 'graduate');
+  return { ...r.data, ...(sure && !other && { roles: [r.ai.role, ...graduate] }), ai: r.ai ?? null, other, run: r.run, firstSeen: r.first_seen, closedOn: r.closed_on, mark: r.mark, markedOn: r.marked_on,
     isNew: r.first_seen >= dayAgo && (r.run > 1 || (r.posted ?? '') >= dayAgo.slice(0, 10)) }; // in the first refresh, go by the posting date
 }

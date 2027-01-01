@@ -4,6 +4,7 @@ import { locate, locateTail, near } from './geo.ts';
 import { readAd, toJob } from './parse.ts';
 import { agencyError } from '../shared/errors.ts';
 import { analyse, VERSION } from '../shared/text.ts';
+import { queueAds } from './ai.ts';
 import { API, town, type Keys } from './apis.ts';
 import { SOURCE, UA } from './sources.ts';
 
@@ -86,6 +87,7 @@ async function left(db: D1Database, run: number, keys: Keys) {
 }
 
 async function finish(db: D1Database, run: number) {
+  await queueAds(db);
   await db.batch([
     db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE state='open' AND closes < ?1`).bind(now().slice(0, 10)),
     db.prepare(`UPDATE runs SET finished=?2, added=(SELECT count(*) FROM jobs WHERE run=?1 AND data IS NOT NULL),

@@ -1,6 +1,6 @@
 import { CLEAR_DAYS, SOURCES } from '../shared/keywords.ts';
 import { enabled, reread, start, step, tick } from './steps.ts';
-import { sortAds } from './ai.ts';
+import { SORTED, sortAds, WAITING } from './ai.ts';
 import { BadCv, file, list, remove, save, toText } from './cv.ts';
 import type { Keys } from './apis.ts';
 
@@ -13,8 +13,9 @@ const json = (d: unknown, status = 200) => Response.json(d, { status, headers: {
 const PAGE = 250;
 const adsPage = (where: string) => `SELECT '[' || COALESCE(group_concat(x), '') || ']' ads, count(*) n, max(rid) last FROM (
   SELECT j.rowid rid, json_object('data', json(j.data), 'run', j.run, 'first_seen', j.first_seen, 'posted', j.posted,
-    'closed_on', COALESCE(j.closed_on, CASE WHEN j.closes < ?1 THEN j.closes END), 'mark', m.mark, 'marked_on', substr(m.updated,1,10)) x
-  FROM jobs j LEFT JOIN marks m ON m.id=j.id WHERE j.data IS NOT NULL AND j.rowid > ?2 AND (${where}) ORDER BY j.rowid LIMIT ${PAGE})`;
+    'closed_on', COALESCE(j.closed_on, CASE WHEN j.closes < ?1 THEN j.closes END), 'mark', m.mark, 'marked_on', substr(m.updated,1,10),
+    'ai', CASE WHEN s.answer IS NOT NULL THEN json_object('role', s.answer, 'sure', s.sure, 'entry', s.raw->>'entry', 'italian', s.raw->>'italian') END) x
+  FROM jobs j LEFT JOIN marks m ON m.id=j.id LEFT JOIN ai_sort s ON s.id=j.id AND ${SORTED} WHERE j.data IS NOT NULL AND j.rowid > ?2 AND (${where}) ORDER BY j.rowid LIMIT ${PAGE})`;
 async function sendAds(q: D1PreparedStatement) {
   const r = (await q.first<{ ads: string; n: number; last: number | null }>())!;
   return new Response(`{"ads":${r.ads},"next":${r.n === PAGE ? r.last : null}}`, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -35,7 +36,7 @@ export default {
       return json({ error: 'The server failed', code: db ? (/limit|exceeded|quota/i.test(m) ? 'DB_LIMIT' : 'DB') : '1101' }, 500);
     }
   },
-  async scheduled(_c, env) { const p = await tick(env.DB, env); console.log(JSON.stringify(p)); if (!p.running) console.log(JSON.stringify(await sortAds(env.DB, env.AI))); },
+  async scheduled(_c, env) { const p = await tick(env.DB, env); console.log(JSON.stringify(p)); if (!p.running) console.log(JSON.stringify(await sortAds(env.DB, env.AI, 10))); },
 } satisfies ExportedHandler<Env>;
 
 async function answer(req: Request, env: Env): Promise<Response> {
@@ -55,7 +56,7 @@ async function answer(req: Request, env: Env): Promise<Response> {
     if (pathname === '/api/state' && req.method === 'GET') {
       const [feeds, runs, queue, sorting] = await env.DB.batch<any>([
         env.DB.prepare('SELECT source, error FROM feeds'), env.DB.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 400'), env.DB.prepare(`SELECT count(*) n FROM jobs WHERE state='queued'`),
-        env.DB.prepare('SELECT count(*) n FROM ai_sort WHERE answer IS NULL AND tries < 3'),
+        env.DB.prepare(WAITING),
       ]);
       const on = enabled(env);
       return json({ feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n, toSort: sorting.results[0].n, noKey: Object.keys(SOURCES).filter(s => !on.includes(s)) });
@@ -81,7 +82,7 @@ async function answer(req: Request, env: Env): Promise<Response> {
     if (pathname === '/api/cv/text' && req.method === 'POST') return json({ md: await toText(env.AI, decodeURIComponent(req.headers.get('x-name') ?? ''), await req.arrayBuffer()) });
     if (pathname === '/api/cv' && req.method === 'POST') { await save(env.DB, await req.json<any>().catch(() => null)); return json({ ok: true }); }
     if (pathname === '/api/cv/delete' && req.method === 'POST') { await remove(env.DB, String((await req.json<any>().catch(() => null))?.slot ?? '')); return json({ ok: true }); }
-    if (pathname === '/api/sort' && req.method === 'POST') return json(await sortAds(env.DB, env.AI));
+    if (pathname === '/api/sort' && req.method === 'POST') return json(await sortAds(env.DB, env.AI, 8));
     if (pathname === '/api/step' && req.method === 'POST') return json(await step(env.DB, env));
     return json({ error: 'Not found' }, 404);
 }

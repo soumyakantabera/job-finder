@@ -103,7 +103,8 @@ function App() {
   const [tab, setTab] = useState<Tab>('home'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
   const [cities, setCities] = kept<string[]>('pick.cities', []), [roles, setRoles] = kept<string[]>('pick.roles', []), [agencies, setAgencies] = kept<string[]>('pick.sources', []);
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
-  const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true, intern: false });
+  const [sortLeft, setSortLeft] = useState(0);
+  const [hide, setHide] = kept<{ senior: boolean; protectedOnly: boolean; years: boolean; unclear: boolean; intern: boolean; other?: boolean }>('hide', { senior: true, protectedOnly: true, years: false, unclear: true, intern: false });
   const [skills, setSkills] = kept<string[]>('skills', []), [exps, setExps] = kept<string[]>('exps', []);
   const [sends, setSends] = kept<string[]>('pick.cvs', []), [cvs, setCvs] = useState<Cv[] | null>(null);
   const read = useMemo(() => (cvs ?? []).map(readCv), [cvs]);
@@ -144,15 +145,16 @@ function App() {
   }, [data, prog, reload]);
 
   const sorting = useRef(false);
-  useEffect(() => { // ads waiting for the AI test
+  useEffect(() => { // ads waiting for the AI
     if (PREVIEW || prog || sorting.current || !data?.toSort) return;
     sorting.current = true;
-    (async () => { try { for (let i = 0; i < 300; i++) { const r = await sortNext(); if (!r.left || r.error) break; } } catch { /* the timer finishes it */ } })();
+    (async () => { let paused = false; try { setSortLeft(data.toSort!); for (let i = 1; i < 600; i++) { const r = await sortNext(); setSortLeft(r.error ? 0 : r.left); if (r.error) { paused = true; break; } if (!r.left) break; if (i % 40 === 0) await reload(); } } catch { paused = true; /* the timer finishes it */ } setSortLeft(0); sorting.current = paused; await reload(); })();
   }, [data, prog]);
 
   const base = useMemo(() => { // all filters except city, role and agency
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return (data?.jobs ?? []).filter(j => !(hide.senior && j.senior) && !(hide.protectedOnly && j.protectedOnly) && !(hide.years && (j.years ?? 0) >= 2) && !(hide.intern && isInternship(j))
+      && !((hide.other ?? true) && j.other)
       && words.every(w => `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase().includes(w)));
   }, [data, q, hide]);
   const expOf = (j: Job): Exp | 'unknown' => j.nlp?.exp ?? 'unknown', skillsOf = (j: Job) => [...Object.keys(j.nlp?.lang ?? {}), ...(j.nlp?.tools ?? []), ...(j.nlp?.topics ?? []), ...(j.nlp?.facts ?? [])];
@@ -234,7 +236,7 @@ function App() {
   return <CvInfo.Provider value={info}>
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
-      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (!prog.agencies ? 'Starting the refresh…' : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `${prog.adsLeft.toLocaleString('en-GB')} ads left to open`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
+      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (!prog.agencies ? 'Starting the refresh…' : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `${prog.adsLeft.toLocaleString('en-GB')} ads left to open`) : sortLeft > 0 ? `AI is sorting the ads, ${sortLeft.toLocaleString('en-GB')} left` : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
       <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
     </div>
       <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
@@ -259,7 +261,7 @@ function App() {
           <Facet name="Sources" on={agencies.length} clear={() => setAgencies([])}>
             {Object.entries(SOURCES).filter(([id]) => agencies.includes(id) || !data?.noKey.includes(id)).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && okText(j) && j.source === id).length}>{n}</Opt>)}</Facet>
           <Facet name="Hide these ads" hint="ticked ads are left out">
-            {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}</Facet>
+            {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear'], ['other', 'Not in these fields (AI)']] as const).map(([k, n]) => <Opt key={k} on={hide[k] ?? true} flip={() => setHide({ ...hide, [k]: !(hide[k] ?? true) })}>{n}</Opt>)}</Facet>
         </>}
       </details>}
       <main>

@@ -73,9 +73,12 @@ const dataUrl = (f: File) => new Promise<string>((ok, no) => { const r = new Fil
 export const loadCvs = (): Promise<Cv[]> => (PREVIEW ? Promise.resolve([]) : api<Cv[]>('/api/cvs'));
 export const cvFile = (slot: string) => api<{ name: string; file: string | null }>(`/api/cv?slot=${slot}`);
 export const removeCv = (slot: string) => api('/api/cv/delete', { slot });
-export async function uploadCv(slot: string, f: File) {
+export async function readFile(f: File) {
   const { md } = await api<{ md: string }>('/api/cv/text', f);
   if (body(md).replace(/[^a-zà-ù]/gi, '').length < 200) throw new ServerError(explain(400, '', 'CV_READ'));
+  return md;
+}
+export async function saveCv(slot: string, f: File, md: string) {
   await api('/api/cv', { slot, name: f.name, size: f.size, md, file: f.size < 1_250_000 ? await dataUrl(f) : null });
 }
 export const refreshNow = () => api<Progress>('/api/refresh', {});

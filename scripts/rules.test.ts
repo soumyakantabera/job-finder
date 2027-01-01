@@ -153,3 +153,15 @@ test('Jooble towns with a province in brackets', () => {
   assert.deepEqual(town('Moncalieri (TO)'), ['Moncalieri', 'TO']); assert.deepEqual(town('Torino, TO'), ['Torino', 'TO']); assert.deepEqual(town('Milano'), ['Milano', undefined]);
   for (const s of ["Ozzano dell'Emilia (BO)", 'San Lazzaro di Savena (BO)', 'Sesto San Giovanni (MI)', 'Zola Predosa (BO)', 'Cerea (VR)', 'Vimercate (MB)']) { const [a, b] = town(s), p = locate([a], b); assert.ok(p && !p.approx, s); }
 });
+import { guessSlot } from '../shared/cv.ts';
+import { toAd } from '../shared/keywords.ts';
+test('a CV goes to the right place by itself', () => {
+  for (const [n, s] of [['BeraS_CV_General_EN.pdf', 'general-en'], ['BeraS_CV_Data_IT.pdf', 'data-it'], ['BeraS_CV_Finance_EN.pdf', 'finance-en'], ['BeraS_CV_Accounting_IT.pdf', 'accounting-it'], ['cv finanza italiano.docx', 'finance-it']]) assert.equal(guessSlot(n, ''), s);
+  assert.equal(guessSlot('cv (3).pdf', 'Mario Prova\nData Analyst\nI worked with the team for the company and built dashboards with SQL.'), 'data-en');
+  assert.equal(guessSlot('curriculum.pdf', 'Mario Prova\nImpiegato contabile\nGestione della prima nota e delle fatture di vendita per il cliente.'), 'accounting-it');
+});
+test('AI category', () => {
+  const row = (ai: any) => toAd({ data: { roles: ['control', 'credit'] }, run: 1, first_seen: '2027-01-01', ai });
+  assert.deepEqual(row({ role: 'credit', sure: .9 }).roles, ['credit']); assert.deepEqual(row({ role: 'hr', sure: .3 }).roles, ['control', 'credit']); assert.deepEqual(row(null).roles, ['control', 'credit']);
+  const o = row({ role: 'none', sure: .8 }); assert.deepEqual([o.other, o.roles], [true, ['control', 'credit']]);
+});
