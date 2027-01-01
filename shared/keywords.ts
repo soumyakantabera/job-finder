@@ -64,20 +64,25 @@ export const NOT = ['night auditor', 'document control', 'installation controlle
 export const RADIUS_KM = 50;
 // Applied jobs move from "Applied" to "Archive" after this many days. Nothing is deleted.
 export const ARCHIVE_DAYS = 30;
-// Home empties at 6:00 every CLEAR_DAYS days, counted from CLEAR_FROM. Cleared ads stay under Refreshes.
+// Backups: a short first one from FIRST_DAY to the Sunday before CLEAR_FROM, then one every CLEAR_DAYS days, Monday to Sunday.
+// The job lists empty when a full period ends, at 6:00. Cleared ads stay under Refreshes.
 export const CLEAR_DAYS = 14;
-export const CLEAR_FROM = '2027-01-01';
-const at = (n: number) => { const [y, m, d] = CLEAR_FROM.split('-').map(Number); return new Date(y, m - 1, d + n * CLEAR_DAYS, 6); };
-/** All two-week periods so far, newest first. */
+export const FIRST_DAY = '2027-01-01';
+export const CLEAR_FROM = '2027-01-04';
+const at = (n: number, from = CLEAR_FROM) => { const [y, m, d] = from.split('-').map(Number); return new Date(y, m - 1, d + n * CLEAR_DAYS, 6); };
+/** All backup periods so far, newest first. */
 export function periods(now = new Date()) {
   const out: { from: Date; to: Date; lastDay: Date }[] = [];
-  for (let n = 0; at(n) <= now; n++) { const to = at(n + 1); out.unshift({ from: at(n), to, lastDay: new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1, 12) }); }
+  const add = (from: Date, to: Date) => out.unshift({ from, to, lastDay: new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1, 12) });
+  add(at(0, FIRST_DAY), at(0));
+  for (let n = 0; at(n) <= now; n++) add(at(n), at(n + 1));
   return out;
 }
+/** When the job lists were last emptied and when they empty next. The short first period does not empty them. */
 export function clearing(now = new Date()) {
-  let n = Math.floor((now.getTime() - at(0).getTime()) / (CLEAR_DAYS * 864e5)) + 1;
-  while (at(n) > now) n--;
-  return { last: at(n), next: at(n + 1) };
+  let n = 1;
+  while (at(n) <= now) n++;
+  return { last: n === 1 ? at(0, FIRST_DAY) : at(n - 1), next: at(n) };
 }
 export const CITIES = [
   { id: 'milano', name: 'Milan', it: 'Milano', lat: 45.4642, lon: 9.19 },

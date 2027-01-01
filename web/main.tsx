@@ -350,9 +350,9 @@ function Backups({ data, download, fail }: { data: Data; download(l: Job[], name
     } catch (e) { fail(asProblem(e, 'Not downloaded')); }
     setBusy('');
   };
-  return <section className="box"><header className="wrap"><h2>Backups</h2><span className="hint">one file for each {CLEAR_DAYS / 7} weeks, all ads with full text and your Saved, Applied or Skipped status</span></header>
+  return <section className="box"><header className="wrap"><h2>Backups</h2><span className="hint">one file for each {CLEAR_DAYS / 7} weeks, Monday to Sunday, all ads with full text and your Saved, Applied or Skipped status</span></header>
     {list.map(p => { const now = p.to > new Date(), live = p.runs.some(r => !r.finished), n = p.runs.reduce((a, r) => a + (r.added ?? data.jobs.filter(j => j.run === r.id).length), 0);
-      return <div className="backup" key={p.name}><div><b>{dayMonth(p.from, p.from.getFullYear() !== p.lastDay.getFullYear())} to {dayMonth(p.lastDay, true)}</b><span className="hint">{n.toLocaleString('en-GB')} ads{live ? ' so far, a refresh is running' : ''}. {now ? `On Home until ${dayMonth(p.to)}, still growing` : 'Cleared from Home'}</span></div>
+      return <div className="backup" key={p.name}><div><b>{dayMonth(p.from, p.from.getFullYear() !== p.lastDay.getFullYear())} to {dayMonth(p.lastDay, true)}</b><span className="hint">{n.toLocaleString('en-GB')} ads{live ? ' so far, a refresh is running' : ''}. {now ? `Growing until ${dayMonth(p.lastDay)}` : p.from >= clearing().last ? `Finished. Its ads stay in your lists until ${dayMonth(clearing().next)}` : 'Finished and cleared from your lists'}</span></div>
         <button className="btn" disabled={!!busy || PREVIEW} title={PREVIEW ? 'Works on your own site' : undefined} onClick={() => get(p)}><Icon n={busy === p.name ? 'refresh' : 'download'} spin={busy === p.name} />{busy === p.name ? note : 'Download JSON'}</button></div>; })}
     {!list.length && <p className="none">The first backup appears after the first refresh.</p>}</section>;
 }
@@ -362,7 +362,7 @@ function History({ data, backup, setBackup, set, download, fail }: { data: Data 
   const [busy, setBusy] = useState(0), bad = data?.feeds.filter(f => f.error) ?? [], last = clearing().last;
   const open = (id: number) => { if (backup?.id === id) return setBackup(null); setBusy(id); runAds(id).then(jobs => setBackup({ id, jobs }), e => fail(asProblem(e, 'Backup not loaded'))).finally(() => setBusy(0)); };
   return <>
-    <p className="note">The site refreshes once a day, from 6:00 Italian time. Every {CLEAR_DAYS / 7} weeks Home is emptied, but nothing is deleted: every ad stays here.</p>
+    <p className="note">The site refreshes once a day, from 6:00 Italian time. Your job lists empty every {CLEAR_DAYS / 7} weeks, next on {dayMonth(clearing().next)}. Nothing is deleted: every ad stays here.</p>
     {bad.map(f => <p key={f.source} className="note err"><b>{SOURCES[f.source]} ({f.error}):</b> {agencyReason(f.error!)}. Its ads may be out of date. The site tries again at the next refresh.</p>)}
     {data?.noKey.map(s => <p key={s} className="note">{SOURCES[s]} is off because it has no key yet. The README shows how to add one.</p>)}
     {data && <Backups data={data} download={download} fail={fail} />}

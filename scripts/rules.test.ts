@@ -79,9 +79,10 @@ test('internships', () => {
 });
 test('Home clears every 14 days at 6:00', () => {
   const c = (s: string) => { const { last, next } = clearing(new Date(s)), f = (d: Date) => `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}`; return `${f(last)} -> ${f(next)}`; };
-  assert.equal(c('2027-01-01T16:00'), '1/1 6 -> 1/15 6'); assert.equal(c('2027-01-15T05:59'), '1/1 6 -> 1/15 6'); assert.equal(c('2027-01-15T06:00'), '1/15 6 -> 1/29 6');
-  assert.equal(c('2027-04-09T06:30'), '4/9 6 -> 4/23 6'); // after the clocks change
-  assert.equal(c('2027-04-09T05:30'), '3/26 6 -> 4/9 6');
+  // the short first backup (1 to 3 January) does not empty the lists
+  assert.equal(c('2027-01-01T16:00'), '1/1 6 -> 1/18 6'); assert.equal(c('2027-01-04T10:00'), '1/1 6 -> 1/18 6'); assert.equal(c('2027-01-18T05:59'), '1/1 6 -> 1/18 6'); assert.equal(c('2027-01-18T06:00'), '1/18 6 -> 2/1 6');
+  assert.equal(c('2027-04-12T06:30'), '4/12 6 -> 4/26 6'); // after the clocks change
+  assert.equal(c('2027-04-12T05:30'), '3/29 6 -> 4/12 6');
 });
 
 import { readAd } from '../worker/parse.ts';
@@ -99,7 +100,9 @@ test('Manpower topic pages', () => {
 import { periods } from '../shared/keywords.ts';
 test('two-week backup periods', () => {
   const p = (s: string) => periods(new Date(s)).map(x => `${x.from.getMonth() + 1}/${x.from.getDate()}-${x.lastDay.getMonth() + 1}/${x.lastDay.getDate()}`);
-  assert.deepEqual(p('2027-01-01T16:00'), ['1/1-1/14']); assert.deepEqual(p('2027-01-15T05:00'), ['1/1-1/14']); assert.deepEqual(p('2027-01-30T10:00'), ['1/29-2/11', '1/15-1/28', '1/1-1/14']);
+  assert.deepEqual(p('2027-01-01T16:00'), ['1/1-1/3']); assert.deepEqual(p('2027-01-04T05:59'), ['1/1-1/3']); assert.deepEqual(p('2027-01-04T06:00'), ['1/4-1/17', '1/1-1/3']);
+  assert.deepEqual(p('2027-02-01T10:00'), ['2/1-2/14', '1/18-1/31', '1/4-1/17', '1/1-1/3']);
+  for (const x of periods(new Date('2027-06-01')).slice(0, -1)) { assert.equal(x.from.getDay(), 1); assert.equal(x.lastDay.getDay(), 0); } // Monday to Sunday
 });
 
 import { analyse, blocks } from '../shared/text.ts';

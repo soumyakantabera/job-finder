@@ -38,7 +38,7 @@ The database `job-finder` already exists in your account.
 
 - **Daily refresh:** starts at the first timer call after 6:00 Italian time. Work is done in small steps to stay inside Cloudflare's limits.
 - **Home:** new ads first, then ads closing within 3 days, the best matches, and the rest by role. Save, Applied, Skip or closing takes an ad off Home.
-- **Every two weeks:** Home empties at 6:00 (first on 15 January 2027). All ads stay under Refreshes, by the date they were found. Change `CLEAR_DAYS` in `shared/keywords.ts`.
+- **Every two weeks:** the job lists empty on a Monday at 6:00 (first on 18 January 2027). Backups run Monday to Sunday, two weeks each, after a short first one from 1 to 3 January 2027. All ads stay under Refreshes, by the date they were found. Change `CLEAR_DAYS` in `shared/keywords.ts`.
 - **Backups:** Refreshes has one JSON file for each two-week period, with every ad, its full text and its Saved, Applied or Skipped status. Downloading deletes nothing.
 - **Text processing:** `shared/text.ts` reads each ad for experience, languages and tools, and hides repeats. Raise `VERSION` after changing a rule and stored ads are processed again.
 - **Internships:** have their own label, are left out of "Best for you", and can be hidden.
