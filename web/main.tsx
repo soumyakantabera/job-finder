@@ -205,7 +205,7 @@ function App() {
     </div>
       <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
     </div>
-    {prog?.agencies && <div className="agencies">{prog.agencies.map(a => { const done = a.listed && a.opened === a.total; return <span key={a.source} className={done ? 'done' : ''}><Icon n={done ? 'check' : 'refresh'} spin={!done} /><b>{SOURCES[a.source]}</b>{done ? `${a.total} done` : !a.listed && !a.total ? 'waiting' : `${a.opened} of ${a.total}${a.listed ? '' : `, list page ${a.page} of ${a.pages}`}`}</span>; })}</div>}
+    {prog?.agencies && <div className="agencies">{prog.agencies.map(a => { const done = a.listed && a.opened === a.total; return <span key={a.source} className={done ? 'done' : ''}><Icon n={done ? 'check' : 'refresh'} spin={!done} /><b>{SOURCES[a.source]}</b>{done ? (a.total ? `${a.total} done` : 'nothing new') : !a.listed && !a.total ? (a.page ? `list page ${a.page} of ${a.pages}` : 'waiting') : `${a.opened} of ${a.total}${a.listed ? '' : `, list page ${a.page} of ${a.pages}`}`}</span>; })}</div>}
     {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
     <div className={mine || tab === 'history' ? 'page wide' : 'page'}>
       {!mine && tab !== 'history' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters</summary>

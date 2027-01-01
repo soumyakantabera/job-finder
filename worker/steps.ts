@@ -12,8 +12,9 @@ import { SOURCE, UA } from './sources.ts';
 const DAILY_HOUR = 6;      // Italian time
 const PER_AGENCY = 5;      // ads opened per agency in one step, one after another
 const ADS_PER_STEP = 20;   // with PAGES_PER_STEP, keeps one step light: the free plan allows little computing per call
-const PAGES_PER_STEP = 3;  // for Michael Page, which has many small pages and limits fast readers
-const CALLS_PER_STEP = 10; // for Jooble and Adzuna
+const PAGES_PER_STEP = 2;  // for Michael Page, which has many small pages and limits fast readers
+const CALLS_PER_STEP = 5;  // for Jooble and Adzuna
+const ONCE_A_DAY = ['michaelpage']; // slow to read, so a second refresh on the same day skips it. Jooble and Adzuna do the same.
 const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wait before calling one closed
 const WAIT_MIN = 15;       // after a site fails or says "too many requests"
 const MAX_FAILS = 3;       // then that agency is left for the next refresh
@@ -49,12 +50,13 @@ export async function step(db: D1Database, keys: Keys): Promise<Progress> {
   const run = await db.prepare('SELECT id, started FROM runs WHERE finished IS NULL').first<{ id: number; started: string }>();
   if (!run) return { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 };
   // One step at a time, also when the timer and the button meet.
-  const mine = later(100_000);
+  const mine = later(60_000);
   const lock = await db.prepare('UPDATE busy SET until=? WHERE id=1 AND until<?').bind(mine, now()).run();
   if (!lock.meta.changes) return { ...(await left(db, run.id, keys)), running: true, waiting: true, did: 'Already reading' };
   try {
     const feeds = (await db.prepare('SELECT * FROM feeds').all<Feed>()).results;
-    const todo = enabled(keys).filter(s => { const f = feeds.find(x => x.source === s); return !f || f.run < run.id; });
+    const quick = (s: string) => Number(s === 'michaelpage'); // the slowest one last
+    const todo = enabled(keys).sort((a, b) => quick(a) - quick(b)).filter(s => { const f = feeds.find(x => x.source === s); return !f || f.run < run.id; });
     const source = todo.find(s => (feeds.find(x => x.source === s)?.wait_until ?? '') < now());
     let did = '';
     const f = feeds.find(x => x.source === source);
@@ -93,6 +95,10 @@ async function finish(db: D1Database, run: number) {
 
 async function readFeed(db: D1Database, source: string, run: { id: number; started: string }, f?: Feed): Promise<string> {
   const { pages, read } = SOURCE[source], t = now(), cursor = f?.cursor ?? 0;
+  if (!cursor && f?.day === t.slice(0, 10) && ONCE_A_DAY.includes(source)) {
+    await db.prepare('UPDATE feeds SET run=?, fails=0, error=NULL, wait_until=NULL WHERE source=?').bind(run.id, source).run();
+    return `${source} was already read today`;
+  }
   const batch = pages.slice(cursor, cursor + (pages.length > 5 ? PAGES_PER_STEP : 5));
   try {
     const found = new Map<string, { id: string; url: string }>();
@@ -118,6 +124,7 @@ async function readFeed(db: D1Database, source: string, run: { id: number; start
       `INSERT INTO feeds (source, run, cursor, found) VALUES (?1,?2,?3,?4)
        ON CONFLICT(source) DO UPDATE SET run=CASE WHEN ?2>0 THEN ?2 ELSE run END, cursor=?3, found=?4, fails=CASE WHEN ?2>0 THEN 0 ELSE fails END, error=NULL, wait_until=NULL`
     ).bind(source, done ? run.id : 0, done ? 0 : cursor + batch.length, total).run();
+    if (done && ONCE_A_DAY.includes(source)) await db.prepare('UPDATE feeds SET day=? WHERE source=?').bind(t.slice(0, 10), source).run();
     // Manpower's list keeps expired ads, so each open ad is looked at again every 4 days.
     if (done && source === 'manpower') await db.prepare(`UPDATE jobs SET state='queued', tries=0 WHERE source='manpower' AND state='open' AND run<?1 AND rowid%4=?2`).bind(run.id, Math.floor(Date.now() / 864e5) % 4).run();
     if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state IN ('open','queued') AND last_seen < ?3`).bind(t.slice(0, 10), source, run.started).run();
@@ -143,6 +150,8 @@ async function readApi(db: D1Database, source: string, keys: Keys, run: { id: nu
   ).bind(source, done ? run.id : 0, done ? 0 : at, found, done ? today : null).run();
   if (!cursor && f?.day === today) { await save(0, f.found, true); return `${source} was already read today`; }
   const items = new Map<string, { job: Stored; text: string }>();
+  // Move on first: if this call is cut off, its searches are skipped and the daily requests are not spent twice.
+  await save(Math.min(api.count, cursor + CALLS_PER_STEP), cursor ? f!.found : 0, false);
   let i = cursor, problem = '';
   for (; i < Math.min(api.count, cursor + CALLS_PER_STEP); i++) {
     if (i > cursor) await wait(500);
@@ -161,7 +170,7 @@ async function readApi(db: D1Database, source: string, keys: Keys, run: { id: nu
      ON CONFLICT(id) DO UPDATE SET last_seen=?2, state='open', closed_on=NULL, url=excluded.url, data=excluded.data, full_text=excluded.full_text`
   ).bind(source, t, JSON.stringify(rows.slice(n, n + 100)), run.id).run();
   const found = (cursor ? f!.found : 0) + rows.length, done = i >= api.count;
-  if (i > cursor || !problem) await save(i, found, done);
+  await save(i, found, done);
   if (problem) return failed(db, source, run, f, problem);
   if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state='open' AND last_seen < ?3`).bind(today, source, later(-UNSEEN_DAYS * 864e5)).run();
   return `${source} read`;
@@ -172,7 +181,7 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
     `SELECT id, source, url FROM (SELECT j.*, row_number() OVER (PARTITION BY j.source ORDER BY j.tries, j.id DESC) n FROM jobs j
        LEFT JOIN feeds f ON f.source=j.source WHERE j.state='queued' AND j.source<>?1 AND (f.wait_until IS NULL OR f.wait_until<?2))
      WHERE n<=?3 ORDER BY n LIMIT ?4`).bind(skip, now(), PER_AGENCY, ADS_PER_STEP).all<{ id: string; source: string; url: string }>()).results;
-  const save: D1PreparedStatement[] = [], today = now().slice(0, 10), stop = Date.now() + 60_000;
+  const save: D1PreparedStatement[] = [], today = now().slice(0, 10), stop = Date.now() + 25_000;
   /** Returns false when the site asks for a pause. */
   const one = async ({ id, source, url }: (typeof rows)[number]): Promise<boolean> => {
     try {
