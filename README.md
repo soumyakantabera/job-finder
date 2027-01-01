@@ -32,7 +32,7 @@ npx wrangler secret put ADZUNA_APP_KEY
 
 They are read once a day, also when you press Refresh more often: 90 of Jooble's 100 daily requests, and about 900 of Adzuna's 1,000 monthly ones.
 
-The database `job-finder` already exists in your account, and your applied, saved and skipped jobs are in it.
+The database `job-finder` already exists in your account.
 
 ## How it works
 
