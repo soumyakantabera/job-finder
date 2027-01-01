@@ -1,6 +1,6 @@
 # JobFinder by Soumyakanta Bera
 
-Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Michael Page and Hays, plus Jooble and Adzuna. Indeed opens as ready-made searches.
+Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Gi Group, Michael Page and Hays, plus Jooble and Adzuna. Indeed opens as ready-made searches.
 
 One Cloudflare Worker serves the React site, refreshes once a day and keeps every ad in a D1 database.
 

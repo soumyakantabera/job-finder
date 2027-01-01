@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchRoles, flags } from '../worker/match.ts';
 import { locate, near, locateTail } from '../worker/geo.ts';
-import { pay, date, plain, tidy, contract } from '../worker/parse.ts';
+import { giContract, pay, date, plain, tidy, contract, toJob } from '../worker/parse.ts';
 import { haysJob } from '../worker/steps.ts';
 
 test('titles find their role', () => {
@@ -31,7 +31,7 @@ test('pay in every format the agencies use', () => {
   assert.equal(pay({ value: { minValue: 0, maxValue: 0 } }), ''); assert.equal(pay(undefined), '');
 });
 test('dates, text and flags', () => {
-  assert.equal(date('20261109T103752'), '2026-11-09'); assert.equal(date('2027-01-19T22:59:00Z '), '2027-01-19'); assert.equal(date(''), null);
+  assert.equal(date('20261109T103752'), '2026-11-09'); assert.equal(date('2027-01-19T22:59:00Z '), '2027-01-19'); assert.equal(date(''), null); assert.equal(date('31/01/2027'), '2027-01-31');
   assert.equal(plain('&#60;p&#62;Ciao&#58; &amp;egrave;&#60;/p&#62;'), 'Ciao: è');
   assert.equal(flags('Contabile', 'Richiesta esperienza di almeno 2/3 anni nel ruolo').years, 2);
   assert.equal(flags('Contabile', 'La nostra azienda, da oltre 30 anni, cerca').years, null);
@@ -169,4 +169,17 @@ test('AI category', () => {
   assert.deepEqual(row({ role: 'credit', sure: .9 }).roles, ['credit']); assert.deepEqual(row({ role: 'hr', sure: .3 }).roles, ['control', 'credit']); assert.deepEqual(row(null).roles, ['control', 'credit']);
   const b = row({ role: 'credit', sure: .9, entry: .9, italian: .9 }); assert.deepEqual([b.beginner, b.fluentItalian], [true, true]);
   const o = row({ role: 'none', sure: .8 }); assert.deepEqual([o.other, o.roles], [true, ['control', 'credit']]);
+});
+
+test('Gi Group: list, 1970 closing date, town and contract', () => {
+  const row = (href: string, title: string, prov: string) => `<a itemprop="url" href="${href}" class="ggp-job-title-url" data-job='{"offerTitle":"x","province":"${prov}"}'><h2 class="ggp-job-item-title">${title}</h2></a>`;
+  const list = row('/offerte-lavoro-dettaglio/milano-contabile/1/', 'CONTABILE', 'Milano') + row('/offerte-lavoro-dettaglio/bari-contabile/2/', 'Contabile', 'Bari') + row('/offerte-lavoro-dettaglio/milano-saldatore/3/', 'Saldatore', 'Milano') + row('#', '', '');
+  assert.deepEqual(SOURCE.gigroup.read(list).map(x => x.id), ['gigroup:1']);
+  const { job } = toJob('gigroup:1', 'gigroup', 'https://x', { title: 'CONTABILE', datePosted: '28/12/2026', validThrough: '1970-04-01', jobLocation: { address: { addressLocality: 'Cernusco sul naviglio', addressRegion: 'Milano' } } });
+  assert.equal(job.closes, null); assert.equal(job.posted, '2026-12-28'); assert.equal(job.place, 'Cernusco sul Naviglio'); assert.ok('milano' in job.near);
+  const c = (s: string) => `<span>Contratto:</span> <span><strong>${s}</strong></span>`;
+  assert.equal(giContract(c('Contratto a tempo determinato - in somministrazione'), ''), 'Temporary');
+  assert.equal(giContract(c('Contratto a tempo determinato - in azienda'), 'a tempo indeterminato'), '');
+  assert.equal(giContract(c('Contratto a tempo indeterminato - in azienda'), ''), 'Permanent');
+  assert.equal(giContract('', ''), '');
 });

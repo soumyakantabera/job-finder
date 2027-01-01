@@ -17,6 +17,8 @@ export const lines = (s: string) => unescape(unescape(s).replace(/<li[^>]*>/gi, 
 const str = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
 
 export function date(v: unknown): string | null {
+  const it = str(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/); // Gi Group writes 31/01/2027
+  if (it) return `${it[3]}-${it[2]}-${it[1]}`;
   const m = str(v).match(/^(\d{4})-?(\d{2})-?(\d{2})/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
 }
@@ -74,6 +76,17 @@ export function readAd(html: string): any | null {
   return null;
 }
 
+/** Gi Group prints the contract next to the ad, not inside the JobPosting block. Left out when the text says the opposite. */
+export function giContract(html: string, text: string): string {
+  const c = html.match(/<span>Contratto:<\/span>\s*<span>\s*<strong>([^<]+)/)?.[1].toLowerCase() ?? '';
+  if (/stage|tirocinio/.test(c)) return 'Internship';
+  if (/apprendistato/.test(c)) return 'Apprenticeship';
+  const open = /\bindeterminato/.test(c), fixed = /\bdeterminato/.test(c), says = (w: string) => new RegExp(`\\b${w}`, 'i').test(text);
+  if (fixed && says('indeterminato') && !says('determinato')) return '';
+  if (open && says('determinato') && !says('indeterminato')) return '';
+  return open ? 'Permanent' : /somministrazione/.test(c) ? 'Temporary' : fixed ? 'Fixed term' : '';
+}
+
 export function toJob(id: string, source: string, url: string, ad: any): { job: Job; text: string } {
   const title = tidy(plain(str(ad.title)));
   const loc = Array.isArray(ad.jobLocation) ? ad.jobLocation[0] : ad.jobLocation;
@@ -85,13 +98,13 @@ export function toJob(id: string, source: string, url: string, ad: any): { job: 
   const body = str(ad.description), extra = [ad.responsibilities, ad.qualifications, ad.skills].map(str);
   // Randstad repeats parts of the description in the other fields.
   const text = lines([body, ...extra.filter(x => x && !plain(body).includes(plain(x).slice(0, 60)))].join('<br>')).slice(0, 15_000);
-  const shown = names[0] ?? '';
+  const shown = names[0] ?? '', posted = date(ad.datePosted), ends = date(ad.validThrough);
   return { text, job: {
     id, source, url, title, company: '', roles: matchRoles(title),
-    place: shown === shown.toUpperCase() || shown === shown.toLowerCase() ? shown.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase()) : shown,
+    place: source === 'gigroup' ? shown.replace(/(?<=[\s'-])(?!(?:con|di|del|della|dei|sul|sulla|in|al|e|a|d)\b)\p{Ll}/gu, c => c.toUpperCase()) : shown === shown.toUpperCase() || shown === shown.toLowerCase() ? shown.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase()) : shown,
     lat: point?.lat ?? null, lon: point?.lon ?? null, approx: point?.approx ?? true, near: point ? near(point) : {},
     pay: pay(ad.baseSalary), contract: contract(ad.employmentType),
-    posted: date(ad.datePosted), closes: date(ad.validThrough),
+    posted, closes: ends && ends > '2020' ? ends : null, // Gi Group prints 1970 when there is no closing date
     ...flags(title, text),
   } };
 }

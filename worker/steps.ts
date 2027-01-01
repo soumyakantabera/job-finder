@@ -1,7 +1,7 @@
 import type { Stored } from '../shared/keywords.ts';
 import { flags, matchRoles } from './match.ts';
 import { locate, locateTail, near } from './geo.ts';
-import { readAd, toJob } from './parse.ts';
+import { giContract, readAd, toJob } from './parse.ts';
 import { agencyError } from '../shared/errors.ts';
 import { analyse, VERSION } from '../shared/text.ts';
 import { queueAds } from './ai.ts';
@@ -15,7 +15,7 @@ const PER_AGENCY = 5;      // ads opened per agency in one step, one after anoth
 const ADS_PER_STEP = 20;   // with PAGES_PER_STEP, keeps one step light: the free plan allows little computing per call
 const PAGES_PER_STEP = 2;  // for Michael Page, which has many small pages and limits fast readers
 const CALLS_PER_STEP = 5;  // for Jooble and Adzuna
-const ONCE_A_DAY = ['michaelpage']; // slow to read, so a second refresh on the same day skips it. Jooble and Adzuna do the same.
+const ONCE_A_DAY = ['michaelpage', 'gigroup']; // slow to read, so a second refresh on the same day skips it. Jooble and Adzuna do the same.
 const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wait before calling one closed
 const WAIT_MIN = 15;       // after a site fails or says "too many requests"
 const GONE = 'no job data';
@@ -212,6 +212,7 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
         const ad = readAd(html);
         if (!ad) throw new Error(GONE);
         ({ job, text } = toJob(id, source, url, ad));
+        if (source === 'gigroup') job.contract = [giContract(html, text), job.contract === 'Full time' ? '' : job.contract].filter(Boolean).join(', ') || job.contract;
         understand(job, text);
       }
       const keep = job.roles.length > 0 && (job.lat === null || Object.keys(job.near).length > 0), late = !!job.closes && job.closes < today;

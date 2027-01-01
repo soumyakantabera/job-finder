@@ -28,6 +28,13 @@ const sixtyDaysAgo = () => new Date(Date.now() - 60 * 864e5).toISOString().slice
 // Manpower's sitemap can lag behind for days, so its topic pages (18 ads each, newest first) are read too.
 const MANPOWER: [string, number][] = [['contabilita', 3], ['amministrazione', 5], ['finance', 2], ['legal', 1], ['acquisti', 2], ['customer-care', 2], ['hr', 2]];
 
+// Gi Group's sitemap is empty, so its topic pages are read (20 ads each). "Altro" is large and is read by region.
+const GI: [string, number][] = [['contabilita', 4], ['back-office-amministrazione', 5], ['banking-middle-office', 1], ['business-analyst', 1], ['consulenza-strategica', 1], ['insurance-back-office', 1],
+  ['impiegatizio-generalista', 1], ['legal', 1], ['life-sciences-legal', 1], ['it-analisi', 1], ['it-dati', 1], ['governo', 1], ['trasporti-impiegatizio', 2], ['contact-center', 1],
+  ['servizio-clienti-post-vendita', 1], ['acquisti', 2], ['hr-amministrazione-e-payroll', 2], ['hr-talent-acquisition-formazione-e-sviluppo', 1]];
+const GI_OTHER: [string, number][] = [['lombardia', 5], ['piemonte', 3], ['veneto', 3], ['emilia-romagna', 3]];
+const giPages = (path: string, n: number) => Array.from({ length: n }, (_, i) => `https://www.gigroup.it/offerte-lavoro/${path}/${i ? `?npage=${i + 1}` : ''}`);
+
 const MP_WORDS = ['contabile', 'accountant', 'controller', 'financial-analyst', 'finance', 'credit', 'tesoreria', 'tax', 'audit', 'risk', 'compliance', 'business-analyst', 'data-analyst', 'back-office', 'corporate-finance', 'buyer', 'payroll', 'customer-service'];
 const MP_REGIONS = ['lombardia', 'piemonte', 'veneto', 'emilia-romagna'];
 
@@ -72,6 +79,14 @@ export const SOURCE: Record<string, Source> = {
       const p = parts(url), id = p[p.length - 1];
       return lastmod >= since && /^\d+$/.test(id) && matchRoles(p[p.length - 2]).length ? [{ id: `manpower:${id}`, url, lastmod }] : [];
     }); },
+  },
+  gigroup: {
+    pages: [...GI.flatMap(([t, n]) => giPages(`${t}-ap`, n)), ...GI_OTHER.flatMap(([r, n]) => giPages(`altro-ap/${r}-re`, n))],
+    read: b => b.split('itemprop="url" href="').slice(1).flatMap(x => {
+      const ad = x.slice(0, 2500), path = ad.slice(0, ad.indexOf('"')), id = path.match(/^\/offerte-lavoro-dettaglio\/[^/]+\/(\d+)\/$/)?.[1];
+      const title = plain(ad.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? ''), prov = provinceOf(ad.match(/"province":"([^"]*)"/)?.[1] ?? '');
+      return id && matchRoles(title).length && !(prov && FAR.has(prov)) ? [{ id: `gigroup:${id}`, url: `https://www.gigroup.it${path}`, lastmod: '' }] : [];
+    }),
   },
   hays: {
     pages: ['https://www.hays.com/sitemap/it-IT-job-sitemap.xml'],
