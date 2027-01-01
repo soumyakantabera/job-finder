@@ -1,13 +1,15 @@
 // CVs: converted to text by Cloudflare's own converter (Workers AI toMarkdown, free for PDF and Word), stored in D1.
 const SLOT = /^(general|data|finance|accounting)-(it|en)$/, MAX = 5_000_000;
-export class BadCv extends Error { constructor(public code: string) { super(code); } }
+export class BadCv extends Error { constructor(public code: string, public detail = '') { super(code); } }
 
 export async function toText(ai: Ai, name: string, file: ArrayBuffer): Promise<string> {
   if (!file.byteLength || file.byteLength > MAX) throw new BadCv('CV_SIZE');
   if (/\.(md|txt)$/i.test(name)) return new TextDecoder().decode(file);
   if (!/\.(pdf|docx|odt)$/i.test(name)) throw new BadCv('CV_TYPE');
-  const r = (await ai.toMarkdown({ name, blob: new Blob([file]) })) as unknown as { format: string; data?: string };
-  if (r.format === 'error' || !r.data) throw new BadCv('CV_READ');
+  const end = name.toLowerCase().split('.').pop()!, type = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', odt: 'application/vnd.oasis.opendocument.text' }[end];
+  let r: { format: string; data?: string; error?: string };
+  try { r = (await ai.toMarkdown({ name: `cv.${end}`, blob: new Blob([file], { type }) })) as unknown as typeof r; } catch (e) { throw new BadCv('CV_BUSY', String((e as Error)?.message ?? e)); }
+  if (r.format === 'error' || !r.data) throw new BadCv('CV_READ', r.error);
   return r.data;
 }
 export const list = async (db: D1Database) => (await db.prepare('SELECT slot, name, added, size, md, file IS NOT NULL file FROM cvs').all()).results;

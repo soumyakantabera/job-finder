@@ -29,7 +29,7 @@ async function allowed(req: Request, env: Env) {
 export default {
   async fetch(req, env) {
     try { return await answer(req, env); } catch (e) {
-      if (e instanceof BadCv) return json({ error: 'CV not read', code: e.code }, 400);
+      if (e instanceof BadCv) { console.error(e.code, e.detail); return json({ error: 'CV not read', code: e.code, detail: e.detail.slice(0, 200) }, 400); }
       const m = String((e as Error)?.message ?? e), db = /D1_|SQLITE/i.test(m);
       console.error(new URL(req.url).pathname, m);
       return json({ error: 'The server failed', code: db ? (/limit|exceeded|quota/i.test(m) ? 'DB_LIMIT' : 'DB') : '1101' }, 500);

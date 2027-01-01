@@ -18,6 +18,7 @@ const SERVER: Record<string, [string, string, string]> = {
   NO_PASSCODE: ['No passcode set', 'The site is locked until a passcode is saved in Cloudflare.', 'In Cloudflare, add the secret APP_PASSCODE to this Worker.'],
   CV_TYPE: ['File type not supported', 'The site reads PDF, Word (.docx), OpenDocument, .md and .txt files.', 'Save your CV as PDF or .docx and upload it again.'],
   CV_SIZE: ['File too big or empty', 'A CV can be up to 5 MB.', 'Save a smaller PDF and upload it again.'],
+  CV_BUSY: ['The converter did not answer', 'Cloudflare’s file converter had a problem with this file or was busy.', 'Try again in a minute. If it stays, save the CV as .docx and upload that.'],
   CV_READ: ['No text found in the file', 'The file may be a scan or a picture, so there are no letters to read.', 'Export your CV from Word or Google Docs as PDF and upload that.'],
   OFFLINE: ['No connection', 'Your browser could not reach the site.', 'Check your internet connection, then reload the page.'],
 };
