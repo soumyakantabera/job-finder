@@ -1,0 +1,97 @@
+// The approved keyword set. Edit here, then redeploy.
+// `search` = phrases for Indeed links. `match` = word beginnings that must all
+// be in an ad title, so "impiegat amministrativ" finds "Impiegato/a amministrativo/a".
+export type Role = { id: string; name: string; on: boolean; search: string[]; match: string[] };
+
+export const ROLES: Role[] = [
+  { id: 'accounting', name: 'Accounting', on: true,
+    search: ['contabile junior', 'impiegato contabile', 'impiegato amministrativo contabile', 'addetto contabilità', 'junior accountant', 'accounting specialist'],
+    match: ['contabil', 'accountant', 'accounting'] },
+  { id: 'apar', name: 'Supplier and customer accounts', on: true,
+    search: ['ciclo passivo', 'ciclo attivo', 'contabilità fornitori', 'contabilità clienti', 'accounts payable', 'accounts receivable', 'fatturazione'],
+    match: ['ciclo passiv', 'ciclo attiv', 'contabil fornitor', 'contabil client', 'accounts payable', 'account payable', 'accounts receivable', 'account receivable', 'fatturazion', 'billing'] },
+  { id: 'control', name: 'Controlling', on: true,
+    search: ['controllo di gestione', 'junior controller', 'assistant controller', 'business controller', 'cost controller', 'industrial controller'],
+    match: ['controllo gestione', 'controller', 'controlling'] },
+  { id: 'fpa', name: 'Financial analyst', on: true,
+    search: ['junior financial analyst', 'finance analyst', 'FP&A analyst', 'pianificazione e controllo', 'group reporting', 'finance specialist'],
+    match: ['financial analyst', 'finance analyst', 'fp a', 'pianificazione controllo', 'group reporting', 'finance specialist', 'analista finanziari', 'finance junior', 'finanza controllo'] },
+  { id: 'treasury', name: 'Treasury and tax', on: true,
+    search: ['tesoreria', 'treasury analyst', 'bilancio consolidato', 'junior tax'],
+    match: ['tesoreri', 'treasury', 'bilancio', 'consolidat', 'tax', 'fiscal'] },
+  { id: 'credit', name: 'Credit', on: true,
+    search: ['credit analyst', 'credit controller', 'credit specialist', 'ufficio crediti', 'recupero crediti'],
+    match: ['credit analyst', 'credit control', 'credit specialist', 'credit collection', 'crediti', 'credito'] },
+  { id: 'risk', name: 'Risk, compliance, audit', on: true,
+    search: ['risk analyst', 'credit risk', 'junior compliance', 'antiriciclaggio', 'junior auditor', 'revisore junior', 'internal audit'],
+    match: ['risk analyst', 'risk specialist', 'risk management', 'credit risk', 'compliance', 'antiriciclaggio', 'aml', 'auditor', 'internal audit', 'revisor', 'revisione contabil', 'revisione legal'] },
+  { id: 'insurance', name: 'Insurance, pricing, leasing', on: true,
+    search: ['junior underwriter', 'actuarial', 'pricing analyst', 'leasing', 'ufficio sinistri'],
+    match: ['underwriter', 'actuarial', 'attuari', 'pricing', 'leasing', 'sinistri', 'assicurativ'] },
+  { id: 'banks', name: 'Banks and funds', on: true,
+    search: ['back office bancario', 'back office fondi', 'fund accountant', 'filiale bancaria', 'sportello bancario', 'transfer agent'],
+    match: ['bancari', 'back office fondi', 'fund account', 'fund admin', 'transfer agent', 'middle office', 'backmiddle office', 'back office titoli'] },
+  { id: 'mna', name: 'M&A and valuation', on: true,
+    search: ['M&A analyst', 'corporate finance', 'valuation', 'transaction services', 'private debt'],
+    match: ['m a analyst', 'm a associate', 'corporate finance', 'valuation', 'transaction services', 'private debt', 'investment analyst'] },
+  { id: 'data', name: 'Data and reporting', on: true,
+    search: ['junior data analyst', 'reporting analyst', 'BI analyst', 'power bi'],
+    match: ['data analyst', 'reporting analyst', 'reporting specialist', 'bi analyst', 'power bi', 'business intelligence', 'data analytics', 'analista dati'] },
+  { id: 'ba', name: 'Business analyst', on: true,
+    search: ['business analyst', 'analista funzionale', 'junior consultant'],
+    match: ['business analyst', 'analista funzional', 'junior consultant', 'functional analyst', 'analista process'] },
+  { id: 'graduate', name: 'Graduate and SAP', on: true,
+    search: ['neolaureato economia', 'apprendistato finanza', 'graduate finance', 'SAP finance'],
+    match: ['neolaureat econom', 'neolaureat finan', 'neolaureat amministra', 'apprendist finan', 'apprendist amministra', 'stage amministra', 'stage finan', 'graduate finance', 'sap finance', 'sap fi'] },
+  // Kept apart from Accounting because many of these ads are general office work.
+  { id: 'admin', name: 'Office administration', on: true,
+    search: ['impiegato amministrativo', 'addetto amministrazione'],
+    match: ['impiegat amministrativ', 'addett amministrativ', 'addett amministrazione', 'specialista amministrativ', 'back office amministrativ', 'lease administration'] },
+  { id: 'buying', name: 'Buying and supply chain', on: false,
+    search: ['junior buyer', 'ufficio acquisti', 'procurement specialist', 'supply chain specialist', 'logistics specialist', 'demand planner'],
+    match: ['buyer', 'acquisti', 'procurement', 'supply chain', 'logistics specialist', 'logistic specialist', 'demand planner'] },
+  { id: 'customer', name: 'Customer and sales operations', on: false,
+    search: ['customer service', 'sales operations', 'back office commerciale', 'ecommerce specialist'],
+    match: ['customer service', 'customer care', 'sales operations', 'back office commercial', 'ecommerce specialist', 'e commerce specialist'] },
+  { id: 'hr', name: 'HR and payroll', on: false,
+    search: ['payroll specialist', 'amministrazione del personale'],
+    match: ['payroll', 'paghe', 'hr administration', 'amministrazione personale', 'hr specialist'] },
+];
+
+// Titles that share a keyword but are different jobs.
+export const NOT = ['night auditor', 'document control', 'installation controller', 'operaio', 'operaia', 'magazzin', 'infermier'];
+
+export const RADIUS_KM = 50;
+// Applied jobs move from "Applied" to "Archive" after this many days. Nothing is deleted.
+export const ARCHIVE_DAYS = 30;
+export const CITIES = [
+  { id: 'milano', name: 'Milan', it: 'Milano', lat: 45.4642, lon: 9.19 },
+  { id: 'bergamo', name: 'Bergamo', it: 'Bergamo', lat: 45.6983, lon: 9.6773 },
+  { id: 'torino', name: 'Torino', it: 'Torino', lat: 45.0703, lon: 7.6869 },
+  { id: 'verona', name: 'Verona', it: 'Verona', lat: 45.4384, lon: 10.9916 },
+  { id: 'bologna', name: 'Bologna', it: 'Bologna', lat: 44.4949, lon: 11.3426 },
+] as const;
+
+export const SOURCES: Record<string, string> = {
+  adecco: 'Adecco', randstad: 'Randstad', manpower: 'Manpower',
+  synergie: 'Synergie', michaelpage: 'Michael Page', hays: 'Hays', jooble: 'Jooble', adzuna: 'Adzuna',
+};
+
+export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn'>;
+export type Job = {
+  id: string; source: string; url: string; title: string; company: string; place: string;
+  lat: number | null; lon: number | null; approx: boolean;
+  near: Record<string, number>; roles: string[];
+  pay: string; contract: string; posted: string | null; closes: string | null;
+  junior: boolean; senior: boolean; protectedOnly: boolean; years: number | null;
+  fluentItalian: boolean; english: boolean;
+  firstSeen: string; isNew: boolean; closedOn: string | null; mark: string | null; markedOn: string | null;
+};
+
+/** Search engines repeat each other. Keeps the first copy of the same title, company and town, or the copy you marked. */
+export function withoutCopies<T extends Pick<Job, 'id' | 'source' | 'title' | 'company' | 'place' | 'mark'>>(jobs: T[]): T[] {
+  const key = (j: T) => `${j.title}|${j.company}|${j.place}`.toLowerCase().replace(/[^\p{L}\p{N}|]+/gu, ''), seen = new Map<string, T>();
+  const engine = (j: T) => j.source === 'jooble' || j.source === 'adzuna';
+  for (const j of jobs) if (engine(j)) { const k = key(j), old = seen.get(k); if (!old || (!old.mark && j.mark)) seen.set(k, j); }
+  return jobs.filter(j => !engine(j) || j.mark || seen.get(key(j)) === j);
+}

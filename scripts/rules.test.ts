@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { matchRoles, flags } from '../worker/match.ts';
+import { locate, near, locateTail } from '../worker/geo.ts';
+import { pay, date, plain, tidy, contract } from '../worker/parse.ts';
+import { haysJob } from '../worker/steps.ts';
+
+test('titles find their role', () => {
+  for (const [t, r] of [
+    ['Impiegato/a amministrativo/a junior', 'admin'], ['impiegatoa-amministrativoa-contabile', 'accounting'], ['Addetto/a alla contabilità fornitori', 'apar'],
+    ['JUNIOR CONTROLLER', 'control'], ['Addetto al controllo di gestione', 'control'], ['FP&A Analyst', 'fpa'], ['Junior AML Specialist', 'risk'],
+    ['Operatore di sportello bancario', 'banks'], ['M&A Analyst', 'mna'], ['Neolaureato in economia', 'graduate'], ['Analista funzionale', 'ba'],
+  ]) assert.ok(matchRoles(t).includes(r), `${t} -> ${r}, got ${matchRoles(t)}`);
+  for (const t of ['Magazziniere con patentino', 'Saldatore TIG', 'Store manager', 'Night Auditor', 'Document controller JR', 'Addetto alle pulizie']) assert.deepEqual(matchRoles(t), [], t);
+});
+test('50 km circles', () => {
+  const n = (t: string, p?: string) => Object.keys(near(locate([t], p)!)).sort();
+  assert.deepEqual(n('SEGRATE', 'Milano').includes('milano'), true);
+  assert.deepEqual(n('Bergamo'), ['bergamo', 'milano']);
+  assert.deepEqual(n('Modena'), ['bologna']);
+  assert.deepEqual(n('Roma'), []); assert.deepEqual(n('Napoli'), []);
+  assert.deepEqual(n('Torino e provincia'), ['torino']);
+  assert.equal(locateTail('contabile-senior-sesto-san-giovanni')!.place, 'Sesto San Giovanni');
+  assert.equal(locate(['Nowhere at all']), null);
+});
+test('pay in every format the agencies use', () => {
+  assert.equal(pay({ value: { minValue: 22000, maxValue: 24000, unitText: 'YEAR' } }), '€22,000–24,000 a year');
+  assert.equal(pay({ value: { value: '€ 30000 - € 32000 Annuale', unitText: 'Annuale' } }), '€30,000–32,000 a year');
+  assert.equal(pay({ value: { minValue: '30000 ', maxValue: '35000 ', unitText: 'Annui ' } }), '€30,000–35,000 a year');
+  assert.equal(pay({ value: { minValue: '1.595,50', unitText: 'MONTH' } }), '€1,596 a month');
+  assert.equal(pay({ value: { minValue: 0, maxValue: 0 } }), ''); assert.equal(pay(undefined), '');
+});
+test('dates, text and flags', () => {
+  assert.equal(date('20261109T103752'), '2026-11-09'); assert.equal(date('2027-01-19T22:59:00Z '), '2027-01-19'); assert.equal(date(''), null);
+  assert.equal(plain('&#60;p&#62;Ciao&#58; &amp;egrave;&#60;/p&#62;'), 'Ciao: è');
+  assert.equal(flags('Contabile', 'Richiesta esperienza di almeno 2/3 anni nel ruolo').years, 2);
+  assert.equal(flags('Contabile', 'La nostra azienda, da oltre 30 anni, cerca').years, null);
+  assert.equal(flags('Contabile', 'Contratto di 12 mesi').years, null);
+  assert.equal(flags('Contabile senior', '').senior, true); assert.equal(flags('Contabile junior/senior', '').senior, false);
+  assert.equal(flags('Contabile L. 68/99', '').protectedOnly, true);
+  assert.equal(flags('Contabile', 'ottima conoscenza della lingua italiana').fluentItalian, true);
+});
+test('Hays address', () => {
+  const j = haysJob('hays:1', 'https://www.hays.com/it-IT/lavoro-dettagli/accounting-specialist-milano_956007');
+  assert.deepEqual([j.title, j.place, j.roles.includes('accounting')], ['Accounting specialist', 'Milano', true]);
+});
+test('tidy titles and contracts', () => {
+  assert.equal(tidy('ADDETTO CONTABILE - STUDIO (f/m/nb)'), 'Addetto contabile - studio'); assert.equal(tidy('Supply Chain Specialist ( M/F/NB)'), 'Supply Chain Specialist');
+  assert.equal(tidy('REVISORE CONTABILE (“M/F/NB”)'), 'Revisore contabile'); assert.equal(tidy('IMPIEGATO/A CONTABILE'), 'Impiegato/a contabile'); assert.equal(tidy('FP&A Analyst'), 'FP&A Analyst');
+  assert.equal(contract(['TEMPORARY', 'FULL_TIME']), 'Temporary'); assert.equal(contract('null'), ''); assert.equal(contract('FULL_TIME'), 'Full time');
+  assert.equal(pay({ value: { minValue: 25000, maxValue: 300000, unitText: 'YEAR' } }), 'from €25,000 a year');
+});
+
+import { API } from '../worker/apis.ts';
+import { withoutCopies } from '../shared/keywords.ts';
+test('Jooble and Adzuna answers', () => {
+  const j = (o: object) => ({ title: 'Contabile <b>junior</b>', location: 'Monza, MB', snippet: 'Cerchiamo&nbsp;un contabile...', salary: '25k - 28k €', source: 'x.it', type: 'Tempo pieno', link: 'https://it.jooble.org/jdp/1', company: 'Studio Rossi', updated: '2026-12-30T12:55:35.3870000', ...o });
+  const body = JSON.stringify({ totalCount: 4, jobs: [j({}), j({ company: 'Adecco Italia S.p.A.' }), j({ location: 'Roma' }), j({ title: 'Saldatore' })] }).replace('"title"', '"id":-8841171645884594933,"title"');
+  const [a, ...rest] = API.jooble.read(body);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([a.job.id, a.job.title, a.job.pay, a.job.posted, a.job.contract, 'milano' in a.job.near], ['jooble:-8841171645884594933', 'Contabile junior', '€25,000–28,000 a year', '2026-12-30', 'Full time', true]);
+  const z = (o: object) => ({ id: '5', title: 'Financial Analyst', created: '2026-12-31T10:00:00Z', redirect_url: 'https://www.adzuna.it/land/ad/5', description: 'x', salary_min: 30000, salary_max: 35000, salary_is_predicted: '0', latitude: 45.07, longitude: 7.68, contract_type: 'permanent', contract_time: 'full_time', location: { area: ['Italia', 'Piemonte', 'Torino', 'Torino'] }, company: { display_name: 'Acme' }, ...o });
+  const r = API.adzuna.read(JSON.stringify({ results: [z({}), z({ id: '6', salary_is_predicted: '1' })] }));
+  assert.deepEqual(r.map(x => [x.job.id, x.job.pay, x.job.contract, x.job.place]), [['adzuna:5', '€30,000–35,000 a year', 'Permanent', 'Torino'], ['adzuna:6', '', 'Permanent', 'Torino']]);
+  assert.throws(() => API.adzuna.read('{}'));
+});
+test('search engine limits', () => { assert.ok(API.jooble.count <= 100); assert.ok(API.adzuna.count * 31 <= 1000); });
+test('copies show once, marked copy wins, agencies untouched', () => {
+  const b = { title: 'Contabile', company: 'Rossi Srl', place: 'Milano' };
+  assert.deepEqual(withoutCopies([{ ...b, id: '1', source: 'jooble', mark: null }, { ...b, id: '2', source: 'adzuna', mark: 'saved' }, { ...b, id: '3', source: 'adecco', mark: null }, { ...b, id: '4', source: 'adecco', mark: null }]).map(x => x.id), ['2', '3', '4']);
+});

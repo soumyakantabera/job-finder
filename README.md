@@ -1,0 +1,60 @@
+# Job finder
+
+Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Michael Page and Hays, plus Jooble and Adzuna. Indeed opens as ready-made searches.
+
+One Cloudflare Worker serves the React site, refreshes once a day and keeps every ad in a D1 database.
+
+## Put it online
+
+You need Node 22 or newer and a Cloudflare account.
+
+```sh
+npm install
+npx wrangler login
+npm run deploy                            # prints your site address
+npx wrangler secret put APP_PASSCODE      # choose a long passcode, it protects your list
+```
+
+Open the address, enter the passcode and press **Refresh**. The first refresh opens over 1,000 ads, so leave the page open for about half an hour. If you close it, the timer finishes the work in a few hours. Later refreshes only open ads that are new.
+
+### Jooble and Adzuna
+
+Both are free but need your own key. Without a key the source is simply off.
+
+1. Jooble: ask for a key at https://it.jooble.org/api/about. It must be the Italian site, because each key works for one country.
+2. Adzuna: register at https://developer.adzuna.com and copy the app ID and app key.
+
+```sh
+npx wrangler secret put JOOBLE_KEY
+npx wrangler secret put ADZUNA_APP_ID
+npx wrangler secret put ADZUNA_APP_KEY
+```
+
+They are read once a day, also when you press Refresh more often: 90 of Jooble's 100 daily requests, and about 900 of Adzuna's 1,000 monthly ones.
+
+The database `job-finder` already exists in your account, and your applied, saved and skipped jobs are in it.
+
+## How it works
+
+- **Daily refresh:** starts at the first timer call after 6:00 Italian time. Work is done in small steps to stay inside Cloudflare's limits.
+- **New:** found by a refresh in the last 24 hours. After the very first refresh, the label goes by the posting date.
+- **History:** closed ads are marked, never deleted. The site lists those closed in the last 60 days, and all the ones you marked.
+- **Applied jobs:** an ad has one mark, so pressing Applied takes it out of Saved. After 30 days it moves to Archive, grouped by month, with its full text. Change `ARCHIVE_DAYS` in `shared/keywords.ts`.
+- **For your CV:** "Copy ad for CV" copies one ad. "Download these ads with full text" saves the ads you are looking at as a JSON file.
+- **Fetching:** only pages that each site's robots.txt allows, one request at a time per site, with a pause when a site asks for one. Check the agencies' terms before you share the site with others.
+
+## Change things
+
+- Keywords, cities and radius: `shared/keywords.ts`
+- Hour of the daily refresh: `DAILY_HOUR` in `worker/steps.ts`
+- Checks: `npm test`
+- On your computer: copy `.dev.vars.example` to `.dev.vars`, then `npm run dev`
+
+## Limits
+
+- Hays ads show title and town only, because Hays loads the rest in the browser.
+- Jooble and Adzuna give only the start of each ad. Their copies of ads from the six agencies above are left out, and ads they stop showing count as closed after 14 days.
+- "2+ years", "Strong Italian" and "Junior" are read from the ad's text by simple rules. Check the ad itself before you apply.
+- Use the Workers Paid plan. Reading the agencies' big job lists took 30 to 80 ms of computing time in tests, and the free plan allows 10 ms per call, so refreshes would probably fail there.
+
+Town coordinates: opendatasicilia/comuni-italiani and MatteoHenryChinaski/Comuni-Italiani-2018.

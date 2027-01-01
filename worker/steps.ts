@@ -1,0 +1,202 @@
+import type { Stored } from '../shared/keywords.ts';
+import { flags, matchRoles } from './match.ts';
+import { locateTail, near } from './geo.ts';
+import { readAd, toJob } from './parse.ts';
+import { API, type Keys } from './apis.ts';
+import { SOURCE, UA } from './sources.ts';
+
+// A refresh is a list of small steps, because Cloudflare limits the work in one call.
+// The timer and the Refresh button both move the same refresh forward.
+const DAILY_HOUR = 6;      // Italian time
+const PER_AGENCY = 12;     // ads opened per agency in one step, one after another
+const ADS_PER_STEP = 40;   // with PAGES_PER_STEP, keeps one step to about 45 requests
+const PAGES_PER_STEP = 3;  // for Michael Page, which has many small pages and limits fast readers
+const CALLS_PER_STEP = 10; // for Jooble and Adzuna
+const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wait before calling one closed
+const WAIT_MIN = 15;       // after a site fails or says "too many requests"
+const MAX_FAILS = 3;       // then that agency is left for the next refresh
+
+export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number };
+type Feed = { source: string; run: number; cursor: number; found: number; fails: number; error: string | null; wait_until: string | null; day: string | null };
+
+/** Agencies, plus the search engines that have a key. */
+export const enabled = (k: Keys) => [...Object.keys(SOURCE), ...Object.keys(API).filter(s => API[s].ready(k))];
+
+const get = (url: string) => fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'it-IT,it' }, signal: AbortSignal.timeout(25_000) });
+const now = () => new Date().toISOString();
+const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+const italy = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Europe/Rome' }); // 2027-01-31 06:00:00
+
+/** Starts a refresh unless one is running. */
+export const start = (db: D1Database, kind: 'daily' | 'manual') =>
+  db.prepare(`INSERT INTO runs (kind, started) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM runs WHERE finished IS NULL)`).bind(kind, now()).run();
+
+/** Called by the timer: starts the daily refresh when it is due, and moves any refresh forward. */
+export async function tick(db: D1Database, keys: Keys) {
+  const last = await db.prepare(`SELECT max(started) s FROM runs WHERE kind='daily'`).first<{ s: string | null }>();
+  const here = italy(now());
+  if (+here.slice(11, 13) >= DAILY_HOUR && (!last?.s || italy(last.s).slice(0, 10) < here.slice(0, 10))) await start(db, 'daily');
+  return step(db, keys);
+}
+
+export async function step(db: D1Database, keys: Keys): Promise<Progress> {
+  const run = await db.prepare('SELECT id, started FROM runs WHERE finished IS NULL').first<{ id: number; started: string }>();
+  if (!run) return { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 };
+  // One step at a time, also when the timer and the button meet.
+  const mine = later(150_000);
+  const lock = await db.prepare('UPDATE busy SET until=? WHERE id=1 AND until<?').bind(mine, now()).run();
+  if (!lock.meta.changes) return { ...(await left(db, run.id, keys)), running: true, waiting: true, did: 'Already reading' };
+  try {
+    const feeds = (await db.prepare('SELECT * FROM feeds').all<Feed>()).results;
+    const todo = enabled(keys).filter(s => { const f = feeds.find(x => x.source === s); return !f || f.run < run.id; });
+    const source = todo.find(s => (feeds.find(x => x.source === s)?.wait_until ?? '') < now());
+    let did = '';
+    const f = feeds.find(x => x.source === source);
+    if (source) did = source in API ? await readApi(db, source, keys, run, f) : await readFeed(db, source, run, f);
+    // Sitemaps are big and get a step to themselves. Small pages share a step with ads.
+    const opened = !source || source in API || SOURCE[source].pages.length > 5 ? await openAds(db, source) : -1;
+    if (opened > 0) did = `${did}${did ? ', ' : ''}${opened} ads opened`;
+    const l = await left(db, run.id, keys), old = run.started < later(-20 * 36e5);
+    if ((!l.agenciesLeft && !l.adsLeft) || old) { await finish(db, run.id); return { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 }; }
+    return { ...l, running: true, did, waiting: !source && opened === 0 };
+  } finally {
+    await db.prepare(`UPDATE busy SET until='' WHERE id=1 AND until=?`).bind(mine).run();
+  }
+}
+
+async function left(db: D1Database, run: number, keys: Keys) {
+  const on = enabled(keys);
+  const r = await db.prepare(`SELECT (SELECT count(*) FROM feeds WHERE run=?1 AND source IN (SELECT value FROM json_each(?2))) done, (SELECT count(*) FROM jobs WHERE state='queued') ads`).bind(run, JSON.stringify(on)).first<{ done: number; ads: number }>();
+  return { agenciesLeft: on.length - r!.done, adsLeft: r!.ads };
+}
+
+async function finish(db: D1Database, run: number) {
+  await db.batch([
+    db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE state='open' AND closes < ?1`).bind(now().slice(0, 10)),
+    db.prepare(`UPDATE runs SET finished=?2, added=(SELECT count(*) FROM jobs WHERE run=?1 AND data IS NOT NULL),
+      closed=(SELECT count(*) FROM jobs WHERE state='closed' AND data IS NOT NULL AND closed_on >= substr(runs.started,1,10)) WHERE id=?1`).bind(run, now()),
+  ]);
+}
+
+async function readFeed(db: D1Database, source: string, run: { id: number; started: string }, f?: Feed): Promise<string> {
+  const { pages, read } = SOURCE[source], t = now(), cursor = f?.cursor ?? 0;
+  const batch = pages.slice(cursor, cursor + (pages.length > 5 ? PAGES_PER_STEP : 5));
+  try {
+    const found = new Map<string, { id: string; url: string }>();
+    for (const [i, url] of batch.entries()) {
+      if (i) await wait(1000);
+      const r = await get(url);
+      if (r.status === 404 && pages.length > 5) { await r.body?.cancel(); continue; } // no ads for this word and region
+      if (!r.ok) { await r.body?.cancel(); throw new Error(r.status === 429 ? 'The site asked for a pause' : `The site answered ${r.status}`); }
+      for (const x of read(await r.text())) found.set(x.id, x);
+    }
+    const total = (cursor ? f!.found : 0) + found.size, done = cursor + batch.length >= pages.length;
+    // An empty feed means the site changed, not that every job closed.
+    if (done && !total) throw new Error('No matching ads in the feed: the site may have changed');
+    if (found.size) await db.prepare(
+      `INSERT INTO jobs (id, source, url, state, run, first_seen, last_seen)
+       SELECT json_extract(value,'$.id'), ?1, json_extract(value,'$.url'), 'queued', ?4, ?2, ?2 FROM json_each(?3) WHERE true
+       ON CONFLICT(id) DO UPDATE SET last_seen=?2,
+         tries = CASE WHEN state='closed' THEN 0 ELSE tries END,
+         closed_on = CASE WHEN state='closed' AND (closes IS NULL OR closes >= substr(?2,1,10)) THEN NULL ELSE closed_on END,
+         state = CASE WHEN state='closed' AND (closes IS NULL OR closes >= substr(?2,1,10)) THEN 'queued' ELSE state END`
+    ).bind(source, t, JSON.stringify([...found.values()].map(({ id, url }) => ({ id, url }))), run.id).run();
+    await db.prepare(
+      `INSERT INTO feeds (source, run, cursor, found) VALUES (?1,?2,?3,?4)
+       ON CONFLICT(source) DO UPDATE SET run=CASE WHEN ?2>0 THEN ?2 ELSE run END, cursor=?3, found=?4, fails=CASE WHEN ?2>0 THEN 0 ELSE fails END, error=NULL, wait_until=NULL`
+    ).bind(source, done ? run.id : 0, done ? 0 : cursor + batch.length, total).run();
+    if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state IN ('open','queued') AND last_seen < ?3`).bind(t.slice(0, 10), source, run.started).run();
+    return `${source} read`;
+  } catch (e) { return failed(db, source, run, f, (e as Error).message); }
+}
+
+async function failed(db: D1Database, source: string, run: { id: number }, f: Feed | undefined, message: string) {
+    const giveUp = (f?.fails ?? 0) + 1 >= MAX_FAILS;
+    await db.prepare(
+      `INSERT INTO feeds (source, fails, error, wait_until) VALUES (?1,1,?2,?3)
+       ON CONFLICT(source) DO UPDATE SET fails=CASE WHEN ?4>0 THEN 0 ELSE fails+1 END, run=CASE WHEN ?4>0 THEN ?4 ELSE run END,
+         cursor=CASE WHEN ?4>0 THEN 0 ELSE cursor END, error=?2, wait_until=?3`
+    ).bind(source, message, later(WAIT_MIN * 6e4), giveUp ? run.id : 0).run();
+    return `${source} did not answer`;
+}
+
+async function readApi(db: D1Database, source: string, keys: Keys, run: { id: number; started: string }, f?: Feed): Promise<string> {
+  const api = API[source], t = now(), today = t.slice(0, 10), cursor = f?.cursor ?? 0;
+  const save = (at: number, found: number, done: boolean) => db.prepare(
+    `INSERT INTO feeds (source, run, cursor, found, day) VALUES (?1,?2,?3,?4,?5)
+     ON CONFLICT(source) DO UPDATE SET run=CASE WHEN ?2>0 THEN ?2 ELSE run END, cursor=?3, found=?4, fails=CASE WHEN ?2>0 THEN 0 ELSE fails END, error=NULL, wait_until=NULL, day=COALESCE(?5, day)`
+  ).bind(source, done ? run.id : 0, done ? 0 : at, found, done ? today : null).run();
+  if (!cursor && f?.day === today) { await save(0, f.found, true); return `${source} was already read today`; }
+  const items = new Map<string, { job: Stored; text: string }>();
+  let i = cursor, problem = '';
+  for (; i < Math.min(api.count, cursor + CALLS_PER_STEP); i++) {
+    if (i > cursor) await wait(500);
+    try {
+      const r = await fetch(api.request(i, keys), { signal: AbortSignal.timeout(25_000) });
+      if (!r.ok) { await r.body?.cancel(); problem = r.status === 429 ? 'Its request limit is used up' : r.status === 401 || r.status === 403 ? 'It refused the key' : `It answered ${r.status}`; break; }
+      for (const x of api.read(await r.text())) items.set(x.job.id, x);
+    } catch { problem = 'It gave no readable answer'; break; } // the address holds the key, so the original message is not kept
+  }
+  // Save what arrived before any problem.
+  const rows = [...items.values()].map(({ job, text }) => ({ id: job.id, url: job.url, posted: job.posted, data: JSON.stringify(job), text }));
+  for (let n = 0; n < rows.length; n += 100) await db.prepare(
+    `INSERT INTO jobs (id, source, url, state, run, first_seen, last_seen, posted, data, full_text)
+     SELECT json_extract(value,'$.id'), ?1, json_extract(value,'$.url'), 'open', ?4, ?2, ?2, json_extract(value,'$.posted'), json_extract(value,'$.data'), json_extract(value,'$.text') FROM json_each(?3) WHERE true
+     ON CONFLICT(id) DO UPDATE SET last_seen=?2, state='open', closed_on=NULL, url=excluded.url, data=excluded.data, full_text=excluded.full_text`
+  ).bind(source, t, JSON.stringify(rows.slice(n, n + 100)), run.id).run();
+  const found = (cursor ? f!.found : 0) + rows.length, done = i >= api.count;
+  if (i > cursor || !problem) await save(i, found, done);
+  if (problem) return failed(db, source, run, f, problem);
+  if (done) await db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source=?2 AND state='open' AND last_seen < ?3`).bind(today, source, later(-UNSEEN_DAYS * 864e5)).run();
+  return `${source} read`;
+}
+
+async function openAds(db: D1Database, skip = ''): Promise<number> {
+  const rows = (await db.prepare(
+    `SELECT id, source, url FROM (SELECT j.*, row_number() OVER (PARTITION BY j.source ORDER BY j.tries, j.id DESC) n FROM jobs j
+       LEFT JOIN feeds f ON f.source=j.source WHERE j.state='queued' AND j.source<>?1 AND (f.wait_until IS NULL OR f.wait_until<?2))
+     WHERE n<=?3 ORDER BY n LIMIT ?4`).bind(skip, now(), PER_AGENCY, ADS_PER_STEP).all<{ id: string; source: string; url: string }>()).results;
+  const save: D1PreparedStatement[] = [], today = now().slice(0, 10), stop = Date.now() + 60_000;
+  /** Returns false when the site asks for a pause. */
+  const one = async ({ id, source, url }: (typeof rows)[number]): Promise<boolean> => {
+    try {
+      let job: Stored, text = '';
+      if (source === 'hays') job = haysJob(id, url); // Hays draws the ad in the browser: only the address is readable
+      else {
+        const r = await get(url);
+        if (r.status === 404 || r.status === 410) { await r.body?.cancel(); save.push(db.prepare(`UPDATE jobs SET state='closed', closed_on=? WHERE id=?`).bind(today, id)); return true; }
+        if (r.status === 429) {
+          await r.body?.cancel();
+          save.push(db.prepare(`UPDATE feeds SET wait_until=? WHERE source=?`).bind(later(WAIT_MIN * 6e4), source));
+          return false;
+        }
+        if (!r.ok) { await r.body?.cancel(); throw new Error(String(r.status)); }
+        const ad = readAd(await r.text());
+        if (!ad) throw new Error('no job data');
+        ({ job, text } = toJob(id, source, url, ad));
+      }
+      const keep = job.roles.length > 0 && (job.lat === null || Object.keys(job.near).length > 0), late = !!job.closes && job.closes < today;
+      save.push(db.prepare(`UPDATE jobs SET state=?, closed_on=?, posted=?, closes=?, data=?, full_text=? WHERE id=?`)
+        .bind(!keep ? 'rejected' : late ? 'closed' : 'open', keep && late ? today : null, job.posted, job.closes, keep ? JSON.stringify(job) : null, keep ? text : null, id));
+    } catch {
+      save.push(db.prepare(`UPDATE jobs SET tries=tries+1, state=CASE WHEN tries>=2 THEN 'rejected' ELSE state END WHERE id=?`).bind(id));
+    }
+    return true;
+  };
+  await Promise.all([...new Set(rows.map(r => r.source))].map(async source => {
+    for (const r of rows.filter(x => x.source === source)) if (Date.now() > stop || !(await one(r))) break;
+  }));
+  if (save.length) await db.batch(save);
+  return save.length;
+}
+
+export function haysJob(id: string, url: string): Stored {
+  const slug = decodeURIComponent(new URL(url).pathname.split('/').pop()!).replace(/_\d+$/, '');
+  const t = locateTail(slug), text = t?.rest ?? slug.replace(/-+/g, ' ');
+  const title = text.charAt(0).toUpperCase() + text.slice(1);
+  return {
+    id, source: 'hays', url, title, company: '', roles: matchRoles(title), place: t?.place ?? '', lat: t?.point.lat ?? null, lon: t?.point.lon ?? null,
+    approx: !t, near: t ? near(t.point) : {}, pay: '', contract: '', posted: null, closes: null, ...flags(slug.replace(/-+/g, ' '), ''), english: false,
+  };
+}

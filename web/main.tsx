@@ -1,0 +1,203 @@
+import { createRoot } from 'react-dom/client';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ARCHIVE_DAYS, CITIES, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
+import { load, mark, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
+import { Icon, type IconName } from './icon';
+import './style.css';
+
+type Tab = 'open' | 'new' | 'saved' | 'applied' | 'archive' | 'skipped' | 'closed' | 'indeed' | 'history';
+const TABS: [Tab, string][] = [['new', 'New'], ['open', 'To check'], ['saved', 'Saved'], ['applied', 'Applied'], ['archive', 'Archive'], ['skipped', 'Skipped'], ['closed', 'Closed'], ['indeed', 'Indeed'], ['history', 'Refreshes']];
+const TAB_ICON: Record<Tab, IconName> = { open: 'list', new: 'star', saved: 'save', applied: 'sent', archive: 'closed', skipped: 'skip', closed: 'history', indeed: 'search', history: 'refresh' };
+const old = (j: Job) => !!j.markedOn && j.markedOn < inDays(-ARCHIVE_DAYS);
+// Your own lists ignore the filters, so a job you marked never seems to be missing.
+const OWN: Tab[] = ['saved', 'applied', 'archive', 'skipped'];
+const inTab: Record<string, (j: Job) => boolean> = {
+  open: j => !j.mark && !j.closedOn, new: j => j.isNew && !j.mark && !j.closedOn, closed: j => !!j.closedOn && !j.mark,
+  saved: j => j.mark === 'saved', applied: j => j.mark === 'applied' && !old(j), archive: j => j.mark === 'applied' && old(j), skipped: j => j.mark === 'skipped',
+};
+const EMPTY: Record<string, string> = {
+  open: 'No ads match. Tick another city or role, or untick a “Hide” box.', new: 'Nothing new right now. The next refresh is tomorrow from 6:00, or press Refresh.',
+  saved: 'Press Save on an ad to keep it here.', applied: `Press Applied on an ad after you send your CV. After ${ARCHIVE_DAYS} days it moves to Archive.`, archive: `Jobs you applied to more than ${ARCHIVE_DAYS} days ago move here, grouped by month, with their full text.`, skipped: 'Ads you skip go here.', closed: 'Ads that close stay here with their full text.',
+};
+const pad = (n: number) => String(n).padStart(2, '0');
+const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const score = (j: Job) => (j.isNew ? 3 : 0) + (j.junior ? 4 : 0) + (j.posted && j.posted >= inDays(-7) ? 2 : 0) - ((j.years ?? 0) >= 2 ? 3 : 0) - (j.fluentItalian ? 1 : 0) - (j.senior ? 6 : 0);
+const closest = (j: Job) => Object.entries(j.near).sort((a, b) => a[1] - b[1])[0];
+
+function kept<T>(key: string, start: T) {
+  const [v, set] = useState<T>(() => { try { return JSON.parse(store.get(key)!) ?? start; } catch { return start; } });
+  useEffect(() => store.set(key, JSON.stringify(v)), [key, v]);
+  return [v, set] as const;
+}
+const flip = (list: string[], x: string) => (list.includes(x) ? list.filter(y => y !== x) : [...list, x]);
+const USUAL = ROLES.filter(r => r.on).map(r => r.id);
+
+const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | null): void }) {
+  const [text, setText] = useState<string | null>(null), [open, setOpen] = useState(false), [copied, setCopied] = useState('');
+  const c = closest(j), city = CITIES.find(x => x.id === c?.[0]);
+  const details = () => { setOpen(!open); if (text === null) texts([j.id]).then(t => setText(t[j.id] || ''), e => setText(`Could not load the text: ${e.message}`)); };
+  const copy = () => navigator.clipboard.writeText(`${j.title}\n${SOURCES[j.source]}, ${j.place}\n${j.url}\n\n${text}`).then(() => setCopied('Copied'), () => setCopied('Copy blocked: select the text'));
+  return (
+    <li className="job">
+      <div><h3><a href={j.url} target="_blank" rel="noopener noreferrer">{j.title}</a></h3>
+        {j.isNew && <span className="tag new">New</span>}{j.junior && <span className="tag ok">Junior</span>}{j.english && <span className="tag">English ad</span>}
+        {(j.years ?? 0) >= 2 && <span className="tag warn">{j.years}+ years</span>}{j.fluentItalian && <span className="tag warn">Strong Italian</span>}{j.senior && <span className="tag warn">Senior</span>}{j.protectedOnly && <span className="tag warn">L. 68/99 only</span>}
+      </div>
+      <div className="meta">
+        <b>{j.place || 'Place not clear'}</b>{city && c[1] > 0 && !j.place.startsWith(city.it) && <span>{j.approx ? 'about ' : ''}{c[1]} km from {city.name}</span>}
+        {j.pay && <b>{j.pay}</b>}{j.company && <b>{j.company}</b>}{j.source === 'adzuna' ? <a className="adzuna" href="https://www.adzuna.it" target="_blank" rel="noopener noreferrer">Jobs by Adzuna</a> : <span>{SOURCES[j.source]}</span>}{j.contract && <span>{j.contract}</span>}
+        {j.posted && <span>posted {day(j.posted)}</span>}
+        {j.mark === 'applied' && j.markedOn && <b>applied {day(j.markedOn)}</b>}
+        {j.closedOn ? <span>closed {day(j.closedOn)}</span> : j.closes && <span className={j.closes <= inDays(3) ? 'soon' : ''}>closes {day(j.closes)}</span>}
+      </div>
+      <div className="acts">
+        {([['saved', 'Save', 'save'], ['applied', 'Applied', 'sent'], ['skipped', 'Skip', 'skip']] as const).map(([m, n, icon]) => <button key={m} className="btn small" aria-pressed={j.mark === m} onClick={() => set(j.id, j.mark === m ? null : m)}><Icon n={icon} />{n}</button>)}
+        <button className="btn small" aria-expanded={open} onClick={details}><Icon n={open ? 'hide' : 'read'} />{open ? 'Hide' : 'Read'}</button>
+      </div>
+      {open && <div className="full">{text === null ? 'Loading…' : text ? <><button className="btn small" onClick={copy}><Icon n={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy ad for CV'}</button><p>{text}</p>{(j.source === 'jooble' || j.source === 'adzuna') && <p>{SOURCES[j.source]} gives only the start. Open the ad for the full text.</p>}</> : 'Hays shows the text only on its own site. Open the ad to read it.'}</div>}
+    </li>);
+});
+
+function Group({ name, jobs, set }: { name: string; jobs: Job[]; set(id: string, m: string | null): void }) {
+  const [max, setMax] = useState(10);
+  return <section className="box"><header><h2>{name}</h2><span className="n" style={{ margin: 0 }}>{jobs.length}</span></header>
+    <ol>{jobs.slice(0, max).map(j => <Row key={j.id} j={j} set={set} />)}</ol>
+    {jobs.length > max && <button className="more" onClick={() => setMax(max + 30)}><Icon n="more" />Show more ({jobs.length - max})</button>}</section>;
+}
+
+const Opt = ({ on, flip: f, n, children }: { on: boolean; flip(): void; n?: number; children: ReactNode }) =>
+  <label className="opt"><input type="checkbox" checked={on} onChange={f} /><span>{children}</span>{n !== undefined && <em>{n}</em>}</label>;
+
+function App() {
+  const [data, setData] = useState<Data | null>(null), [err, setErr] = useState(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
+  const [tab, setTab] = useState<Tab>('new'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
+  const [cities, setCities] = kept('cities', CITIES.map(c => c.id) as string[]), [roles, setRoles] = kept('roles', USUAL), [agencies, setAgencies] = kept('sources', Object.keys(SOURCES));
+  const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
+  const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true });
+  const loop = useRef(false);
+
+  const reload = useCallback(async () => {
+    try { const d = await load(); setData(d); setGate(false); setErr(''); return d; }
+    catch (e) { if (e instanceof WrongPasscode) { setGate(true); if (store.get('passcode')) setErr('That passcode is not right.'); } else setErr((e as Error).message); }
+  }, []);
+  // Moves the refresh forward while the page is open. If it is closed, the timer finishes the work.
+  const run = useCallback(async (first: () => Promise<Progress>) => {
+    if (loop.current) return;
+    loop.current = true;
+    try {
+      for (let p = await first(), i = 0; ; p = await nextStep()) {
+        if (!p.running) break;
+        setProg(p); setTotal(t => Math.max(t, p.adsLeft));
+        if (++i % 3 === 0) await reload();
+        if (p.waiting) await new Promise(r => setTimeout(r, 20_000));
+      }
+    } catch (e) { setErr(`The refresh stopped: ${(e as Error).message} It goes on by itself in a few minutes.`); }
+    loop.current = false; setProg(null); setTotal(0); await reload();
+  }, [reload]);
+  useEffect(() => { reload().then(d => { if (d && !PREVIEW && d.runs[0] && !d.runs[0].finished) run(nextStep); }); }, [reload, run]);
+
+  const base = useMemo(() => { // all filters except city, role and agency
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return (data?.jobs ?? []).filter(j => !(hide.senior && j.senior) && !(hide.protectedOnly && j.protectedOnly) && !(hide.years && (j.years ?? 0) >= 2)
+      && words.every(w => `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase().includes(w)));
+  }, [data, q, hide]);
+  const okCity = (j: Job) => (j.lat === null ? !hide.unclear : cities.some(c => c in j.near)), okRole = (j: Job) => j.roles.some(r => roles.includes(r)), okAgency = (j: Job) => agencies.includes(j.source);
+  const found = (j: Job) => { const t = `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase(); return q.toLowerCase().split(/\s+/).every(w => t.includes(w)); };
+  const pick = (t: Tab) => OWN.includes(t) ? (data?.jobs ?? []).filter(j => inTab[t](j) && found(j)) : base.filter(j => inTab[t](j) && okCity(j) && okRole(j) && okAgency(j));
+  const count = (t: Tab) => pick(t).length, mine = OWN.includes(tab);
+  const here = inTab[tab] ? base.filter(inTab[tab]) : [];
+  const groups = useMemo(() => {
+    if (!inTab[tab]) return [];
+    const list = pick(tab).sort((a, b) =>
+      (sort === 'closes' ? (a.closes ?? '9').localeCompare(b.closes ?? '9') : sort === 'best' ? score(b) - score(a) : 0) || (b.posted ?? '').localeCompare(a.posted ?? ''));
+    if (tab === 'archive') {
+      const months = [...new Set(list.map(j => j.markedOn!.slice(0, 7)))].sort().reverse();
+      return months.map(m => ({ id: m, name: new Date(`${m}-15T12:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), jobs: list.filter(j => j.markedOn!.startsWith(m)) }));
+    }
+    // An ad shows once: under its first ticked role, or its closest ticked city.
+    const key = (j: Job) => group === 'role' ? j.roles.find(r => roles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
+    const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
+    return names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length);
+  }, [data, q, base, tab, cities, roles, agencies, hide, sort, group]);
+
+  const set = useCallback((id: string, m: string | null) => {
+    let old: string | null = null;
+    const put = (v: string | null) => setData(d => d && { ...d, jobs: d.jobs.map(j => { if (j.id !== id) return j; if (v === m) old = j.mark; return { ...j, mark: v, markedOn: v ? inDays(0) : null }; }) });
+    put(m); mark(id, m).catch(e => { put(old); setErr(`Not saved: ${e.message}`); });
+  }, []);
+  const download = async () => {
+    try {
+      const list = groups.flatMap(g => g.jobs), t = await texts(list.map(j => j.id));
+      const url = URL.createObjectURL(new Blob([JSON.stringify(list.map(j => ({ title: j.title, company: j.company, source: SOURCES[j.source], place: j.place, pay: j.pay, contract: j.contract, posted: j.posted, closes: j.closes, closed: j.closedOn, mark: j.mark, markedOn: j.markedOn, url: j.url, text: t[j.id] })), null, 1)], { type: 'application/json' }));
+      Object.assign(document.createElement('a'), { href: url, download: `ads-${tab}-${inDays(0)}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { setErr(`Not downloaded: ${(e as Error).message}`); }
+  };
+
+  if (gate) return <form className="gate" onSubmit={e => { e.preventDefault(); store.set('passcode', code); reload(); }}>
+    <h1>Job finder</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <div className="note err" role="alert">{err}</div>}</form>;
+
+  const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
+    <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={here.filter(j => okCity(j) && okAgency(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
+  return <>
+    <div className="top"><div>
+      <h1>Job finder</h1>
+      <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (prog.agenciesLeft ? `Reading agencies, ${prog.agenciesLeft} left` : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `Opening ads, ${prog.adsLeft} left`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : 'Loading…'}</span>
+      <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
+    </div>
+      <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className={`n${id === 'new' && count(id) ? ' hot' : ''}`}>{count(id)}</span>}</button>)}</div>
+    </div>
+    {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
+    <div className={mine ? 'page wide' : 'page'}>
+      {!mine && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters</summary>
+        <h2>Cities, {RADIUS_KM} km around</h2>
+        {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && c.id in j.near).length}>{c.name}</Opt>)}
+        <h2>Roles <button onClick={() => setRoles(roles.length ? [] : USUAL)}>{roles.length ? 'Clear' : 'Usual roles'}</button></h2>{fields(true)}
+        <h2>Other fields</h2>{fields(false)}
+        <h2>Sources</h2>
+        {Object.entries(SOURCES).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && j.source === id).length}>{n}</Opt>)}
+        <h2>Hide</h2>
+        {([['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}
+      </details>}
+      <main>
+        {err && <p className="note err" role="alert">{err}</p>}
+        {tab === 'indeed' ? <Indeed cities={cities} roles={roles} /> : tab === 'history' ? <History data={data} /> : <>
+          <div className="bar">
+            <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
+            <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>
+            <select id="sort" aria-label="Order" value={sort} onChange={e => setSort(e.target.value)}><option value="best">Best match</option><option value="new">Newest</option><option value="closes">Closing soon</option></select>
+          </div>
+          {tab === 'new' && data && data.runs.length > 0 && <p className="note home"><span>{count('new')} new {count('new') === 1 ? 'ad' : 'ads'} in the last 24 hours. {count('open')} in total still to check.</span><button className="btn" onClick={() => setTab('open')}><Icon n="list" />See all to check</button></p>}
+          {groups.map(g => <Group key={`${tab}${group}${g.id}`} name={g.name} jobs={g.jobs} set={set} />)}
+          {data && !groups.length && <div className="box empty">{data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
+          {!PREVIEW && groups.length > 0 && <button className="btn" onClick={download}><Icon n="download" />Download these ads with full text</button>}
+        </>}
+      </main>
+    </div>
+  </>;
+}
+
+function Indeed({ cities, roles }: { cities: string[]; roles: string[] }) {
+  const [pick, setPick] = useState<string>(cities[0] ?? 'milano'), city = CITIES.find(c => c.id === pick)!;
+  const link = (k: string) => `https://it.indeed.com/jobs?${new URLSearchParams({ q: k, l: city.it, radius: String(RADIUS_KM), fromage: '7', sort: 'date' })}`;
+  return <>
+    <p className="note">Indeed does not let other sites copy its ads. These links open the search on Indeed: {RADIUS_KM} km, last 7 days.</p>
+    <div className="bar"><select id="indeed-city" aria-label="City" value={pick} onChange={e => setPick(e.target.value)}>{CITIES.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+    {ROLES.filter(r => roles.includes(r.id)).map(r => <section className="box" key={r.id}><header><h2>{r.name}</h2></header><div className="links">{r.search.map(k =>
+      <a key={k} target="_blank" rel="noopener noreferrer" href={link(k)}>{k}</a>)}</div></section>)}
+  </>;
+}
+
+function History({ data }: { data: Data | null }) {
+  const bad = data?.feeds.filter(f => f.error) ?? [];
+  return <>
+    <p className="note">The site refreshes by itself once a day, from 6:00 Italian time. Every ad is kept, also after it closes.</p>
+    {bad.map(f => <p key={f.source} className="note err">{SOURCES[f.source]}: {f.error}. Its ads may be out of date.</p>)}
+    {data?.noKey.map(s => <p key={s} className="note">{SOURCES[s]} is off because it has no key yet. The README shows how to add one.</p>)}
+    <div className="box"><table><thead><tr><th>Started</th><th>How</th><th>New ads</th><th>Closed</th></tr></thead><tbody>{data?.runs.map(r =>
+      <tr key={r.id}><td>{time(r.started)}</td><td>{r.kind === 'daily' ? 'Daily' : 'Button'}</td><td>{r.finished ? r.added : 'Running'}</td><td>{r.closed ?? ''}</td></tr>)}</tbody></table></div>
+  </>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

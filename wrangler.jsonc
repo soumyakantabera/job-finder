@@ -1,0 +1,14 @@
+{
+  "name": "job-finder",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // The database in your Cloudflare account. To use another one: npm run db:create, then paste its id here.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "job-finder", "database_id": "2913d89a-f953-4540-a3d0-6431c83c9622", "migrations_dir": "migrations" }
+  ],
+  // One refresh a day, from 6:00 Italian time. The timer looks every 5 minutes because a refresh
+  // is done in small steps. When the refresh is finished, these calls do nothing.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true }
+}
