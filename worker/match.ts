@@ -8,7 +8,9 @@ const compiled = ROLES.map(r => ({ id: r.id, sets: r.match.map(m => m.split(' ')
 
 /** Roles whose keyword words all begin some word of the title. Words under 4 letters must match whole. */
 export function matchRoles(title: string): string[] {
-  const words = norm(title).split(' ');
+  const flat = norm(title);
+  if (!MAYBE.test(flat)) return [];
+  const words = flat.split(' ');
   const has = (stem: string) => words.some(w => (stem.length < 4 ? w === stem : w.startsWith(stem)));
   if (not.some(set => set.every(has))) return [];
   return compiled.filter(r => r.sets.some(set => set.every(has))).map(r => r.id);
@@ -16,6 +18,9 @@ export function matchRoles(title: string): string[] {
 
 const JUNIOR = /\b(junior|jr|neolaureat\w*|neo laureat\w*|apprendist\w*|stage|tirocinio|internship|intern|graduate|prima esperienza|senza esperienza|entry level)\b/;
 const SENIOR = /\b(senior|sr|manager|director|head of|head|responsabile|direttore|direttrice|capo|cfo|lead|dirigente)\b/;
+
+/** One quick test that throws out most addresses in a long list before the exact check. */
+export const MAYBE = new RegExp([...new Set(ROLES.flatMap(r => r.match.map(m => m.split(' ').sort((a, b) => b.length - a.length)[0])))].join('|'), 'i');
 
 export function flags(title: string, text: string) {
   const t = norm(title), b = norm(text);

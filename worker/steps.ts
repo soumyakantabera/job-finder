@@ -2,14 +2,15 @@ import type { Stored } from '../shared/keywords.ts';
 import { flags, matchRoles } from './match.ts';
 import { locateTail, near } from './geo.ts';
 import { readAd, toJob } from './parse.ts';
+import { analyse, VERSION } from '../shared/text.ts';
 import { API, type Keys } from './apis.ts';
 import { SOURCE, UA } from './sources.ts';
 
 // A refresh is a list of small steps, because Cloudflare limits the work in one call.
 // The timer and the Refresh button both move the same refresh forward.
 const DAILY_HOUR = 6;      // Italian time
-const PER_AGENCY = 12;     // ads opened per agency in one step, one after another
-const ADS_PER_STEP = 40;   // with PAGES_PER_STEP, keeps one step to about 45 requests
+const PER_AGENCY = 5;      // ads opened per agency in one step, one after another
+const ADS_PER_STEP = 20;   // with PAGES_PER_STEP, keeps one step light: the free plan allows little computing per call
 const PAGES_PER_STEP = 3;  // for Michael Page, which has many small pages and limits fast readers
 const CALLS_PER_STEP = 10; // for Jooble and Adzuna
 const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wait before calling one closed
@@ -38,14 +39,16 @@ export async function tick(db: D1Database, keys: Keys) {
   const last = await db.prepare(`SELECT max(started) s FROM runs WHERE kind='daily'`).first<{ s: string | null }>();
   const here = italy(now());
   if (+here.slice(11, 13) >= DAILY_HOUR && (!last?.s || italy(last.s).slice(0, 10) < here.slice(0, 10))) await start(db, 'daily');
-  return step(db, keys);
+  const p = await step(db, keys);
+  if (!p.running) await reread(db);
+  return p;
 }
 
 export async function step(db: D1Database, keys: Keys): Promise<Progress> {
   const run = await db.prepare('SELECT id, started FROM runs WHERE finished IS NULL').first<{ id: number; started: string }>();
   if (!run) return { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 };
   // One step at a time, also when the timer and the button meet.
-  const mine = later(150_000);
+  const mine = later(100_000);
   const lock = await db.prepare('UPDATE busy SET until=? WHERE id=1 AND until<?').bind(mine, now()).run();
   if (!lock.meta.changes) return { ...(await left(db, run.id, keys)), running: true, waiting: true, did: 'Already reading' };
   try {
@@ -149,6 +152,7 @@ async function readApi(db: D1Database, source: string, keys: Keys, run: { id: nu
     } catch { problem = 'It gave no readable answer'; break; } // the address holds the key, so the original message is not kept
   }
   // Save what arrived before any problem.
+  for (const x of items.values()) understand(x.job, x.text);
   const rows = [...items.values()].map(({ job, text }) => ({ id: job.id, url: job.url, posted: job.posted, data: JSON.stringify(job), text }));
   for (let n = 0; n < rows.length; n += 100) await db.prepare(
     `INSERT INTO jobs (id, source, url, state, run, first_seen, last_seen, posted, data, full_text)
@@ -172,7 +176,7 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
   const one = async ({ id, source, url }: (typeof rows)[number]): Promise<boolean> => {
     try {
       let job: Stored, text = '';
-      if (source === 'hays') job = haysJob(id, url); // Hays draws the ad in the browser: only the address is readable
+      if (source === 'hays') understand(job = haysJob(id, url), ''); // Hays draws the ad in the browser: only the address is readable
       else {
         const r = await get(url);
         if (r.status === 404 || r.status === 410) { await r.body?.cancel(); save.push(db.prepare(`UPDATE jobs SET state='closed', closed_on=? WHERE id=?`).bind(today, id)); return true; }
@@ -190,6 +194,7 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
         const ad = readAd(html);
         if (!ad) throw new Error('no job data');
         ({ job, text } = toJob(id, source, url, ad));
+        understand(job, text);
       }
       const keep = job.roles.length > 0 && (job.lat === null || Object.keys(job.near).length > 0), late = !!job.closes && job.closes < today;
       save.push(db.prepare(`UPDATE jobs SET state=?, closed_on=?, posted=?, closes=?, data=?, full_text=? WHERE id=?`)
@@ -204,6 +209,20 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
   }));
   if (save.length) await db.batch(save);
   return save.length;
+}
+
+/** Adds what the text says about experience, languages and tools. */
+export function understand(job: Stored, text: string) {
+  job.nlp = analyse(text, job.title);
+  if (text) job.years = job.nlp.years;
+}
+/** Processes stored ads again after the text rules changed. Returns how many are left. */
+export async function reread(db: D1Database, most = 25): Promise<number> {
+  const old = `data IS NOT NULL AND COALESCE(json_extract(data,'$.nlp.v'),0) < ${VERSION}`;
+  const rows = (await db.prepare(`SELECT id, data, full_text t FROM jobs WHERE ${old} ORDER BY run DESC LIMIT ?`).bind(most).all<{ id: string; data: string; t: string | null }>()).results;
+  if (!rows.length) return 0;
+  await db.batch(rows.map(r => { const job = JSON.parse(r.data) as Stored; understand(job, r.t ?? ''); return db.prepare('UPDATE jobs SET data=? WHERE id=?').bind(JSON.stringify(job), r.id); }));
+  return (await db.prepare(`SELECT count(*) n FROM jobs WHERE ${old}`).first<{ n: number }>())!.n;
 }
 
 export function haysJob(id: string, url: string): Stored {

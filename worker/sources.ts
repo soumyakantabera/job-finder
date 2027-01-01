@@ -1,4 +1,4 @@
-import { matchRoles } from './match.ts';
+import { MAYBE, matchRoles } from './match.ts';
 import { locate, locateTail, near, provinceOf } from './geo.ts';
 import { plain, unescape } from './parse.ts';
 
@@ -10,14 +10,18 @@ export const UA = 'Mozilla/5.0 (compatible; JobFinder/1.0; personal job search)'
 // Only pages that each site's robots.txt allows. No logins, and no search pages that robots.txt blocks.
 function sitemap(xml: string): { url: string; lastmod: string }[] {
   const out = [];
-  for (const m of xml.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
+  // Plain text search is far quicker here than one big pattern.
+  for (let at = xml.indexOf('<url>'); at >= 0;) {
+    const end = xml.indexOf('</url>', at), m = ['', xml.slice(at + 5, end < 0 ? undefined : Math.min(end, at + 700))];
+    at = end < 0 ? -1 : xml.indexOf('<url>', end);
+    if (!MAYBE.test(m[1])) continue;
     const loc = m[1].match(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/)?.[1];
     if (loc) out.push({ url: unescape(loc), lastmod: m[1].match(/<lastmod>\s*([\d-]{10})/)?.[1] ?? '' });
   }
   return out;
 }
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
-const parts = (url: string) => new URL(url).pathname.split('/').filter(Boolean).map(decode);
+const parts = (url: string) => url.replace(/^https?:\/\/[^/]+|[?#].*$/g, '').split('/').filter(Boolean).map(p => (p.includes('%') ? decode(p) : p));
 const tooFar = (town: string, province?: string) => { const p = locate([town], province); return !!p && !Object.keys(near(p)).length; };
 const sixtyDaysAgo = () => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
 

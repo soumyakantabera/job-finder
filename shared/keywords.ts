@@ -93,6 +93,7 @@ export const SOURCES: Record<string, string> = {
 };
 
 export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn' | 'run'>;
+import type { Nlp } from './text.ts';
 export type Job = {
   id: string; source: string; url: string; title: string; company: string; place: string;
   lat: number | null; lon: number | null; approx: boolean;
@@ -100,15 +101,24 @@ export type Job = {
   pay: string; contract: string; posted: string | null; closes: string | null;
   junior: boolean; senior: boolean; protectedOnly: boolean; years: number | null;
   fluentItalian: boolean; english: boolean;
-  firstSeen: string; isNew: boolean; closedOn: string | null; mark: string | null; markedOn: string | null; run: number;
+  firstSeen: string; isNew: boolean; closedOn: string | null; mark: string | null; markedOn: string | null; run: number; nlp?: Nlp;
 };
 
-/** Search engines repeat each other. Keeps the first copy of the same title, company and town, or the copy you marked. */
-export function withoutCopies<T extends Pick<Job, 'id' | 'source' | 'title' | 'company' | 'place' | 'mark'>>(jobs: T[]): T[] {
-  const key = (j: T) => `${j.title}|${j.company}|${j.place}`.toLowerCase().replace(/[^\p{L}\p{N}|]+/gu, ''), seen = new Map<string, T>();
-  const engine = (j: T) => j.source === 'jooble' || j.source === 'adzuna';
-  for (const j of jobs) if (engine(j)) { const k = key(j), old = seen.get(k); if (!old || (!old.mark && j.mark)) seen.set(k, j); }
-  return jobs.filter(j => !engine(j) || j.mark || seen.get(key(j)) === j);
+/** Shows repeats once: the same text in the same town from one agency, or the same title, company and town from a search engine.
+ *  The copy you marked wins, then an open one, then the newest. */
+export function withoutCopies<T extends Pick<Job, 'id' | 'source' | 'title' | 'company' | 'place' | 'mark' | 'closedOn' | 'posted' | 'nlp'>>(jobs: T[]): T[] {
+  const small = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}|]+/gu, '');
+  const key = (j: T) => j.source === 'jooble' || j.source === 'adzuna' ? small(`${j.title}|${j.company}|${j.place}`) : j.nlp?.copy ? `${j.source}|${small(j.place)}|${j.nlp.copy}` : j.id;
+  const better = (a: T, b: T) => (+!!a.mark - +!!b.mark || +!a.closedOn - +!b.closedOn || (a.posted ?? '').localeCompare(b.posted ?? '')) > 0;
+  const best = new Map<string, T>();
+  for (const j of jobs) { const k = key(j), old = best.get(k); if (!old || better(j, old)) best.set(k, j); }
+  return jobs.filter(j => j.mark || best.get(key(j)) === j);
 }
-
 export const isInternship = (j: Pick<Job, 'title' | 'contract'>) => /internship/i.test(j.contract) || /\b(stage|stages|stagista|stagisti|tirocini\w*|tirocinant\w*|intern|interns|internship|trainee)\b/i.test(j.title.replace(/_/g, ' '));
+
+/** Turns a database row into an ad for the site. */
+export function toAd(r: any): Job {
+  const dayAgo = new Date(Date.now() - 864e5).toISOString();
+  return { ...r.data, run: r.run, firstSeen: r.first_seen, closedOn: r.closed_on, mark: r.mark, markedOn: r.marked_on,
+    isNew: r.first_seen >= dayAgo && (r.run > 1 || (r.posted ?? '') >= dayAgo.slice(0, 10)) }; // in the first refresh, go by the posting date
+}

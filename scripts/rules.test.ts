@@ -66,7 +66,7 @@ test('Jooble and Adzuna answers', () => {
 });
 test('search engine limits', () => { assert.ok(API.jooble.count <= 100); assert.ok(API.adzuna.count * 31 <= 1000); });
 test('copies show once, marked copy wins, agencies untouched', () => {
-  const b = { title: 'Contabile', company: 'Rossi Srl', place: 'Milano' };
+  const b = { title: 'Contabile', company: 'Rossi Srl', place: 'Milano', closedOn: null, posted: null };
   assert.deepEqual(withoutCopies([{ ...b, id: '1', source: 'jooble', mark: null }, { ...b, id: '2', source: 'adzuna', mark: 'saved' }, { ...b, id: '3', source: 'adecco', mark: null }, { ...b, id: '4', source: 'adecco', mark: null }]).map(x => x.id), ['2', '3', '4']);
 });
 
@@ -100,4 +100,28 @@ import { periods } from '../shared/keywords.ts';
 test('two-week backup periods', () => {
   const p = (s: string) => periods(new Date(s)).map(x => `${x.from.getMonth() + 1}/${x.from.getDate()}-${x.lastDay.getMonth() + 1}/${x.lastDay.getDate()}`);
   assert.deepEqual(p('2027-01-01T16:00'), ['1/1-1/14']); assert.deepEqual(p('2027-01-15T05:00'), ['1/1-1/14']); assert.deepEqual(p('2027-01-30T10:00'), ['1/29-2/11', '1/15-1/28', '1/1-1/14']);
+});
+
+import { analyse, blocks } from '../shared/text.ts';
+test('experience from the text', () => {
+  const e = (t: string, title = '') => { const r = analyse(t, title); return r.exp === 'years' ? r.years : r.exp; };
+  for (const [t, want] of [
+    ['Requisiti\nesperienza non richiesta\n- buona volontà', 'none'], ['esperienza da 3 a 5 anni', 3], ['esperienza 1 anno', 1], ['- Esperienza di almeno due anni in ambito amministrativo', 2], ['Esperienza triennale nel ruolo', 3],
+    ['Inserimento anche di neolaureati', 'none'], ['- Esperienza pregressa, anche breve, in studi professionali', 'short'], ['- Gradita esperienza nel ruolo', 'plus'], ['- Esperienza pregressa nel ruolo, preferibilmente in aziende', 'some'],
+    ['Retribuzione commisurata all\'esperienza maturata', null], ['La nostra azienda, da oltre 30 anni leader nel settore', null], ['Contratto a tempo determinato di 2 anni', null], ['RAL da definire in\nbase alle competenze e alle esperienze maturate.', null],
+    ['- Esperienza professionale di almeno 8-10\nanni nel ruolo', 8], ['At least 3 years of experience in accounting', 3], ['offriamo una customer experience unica', null],
+  ] as const) assert.equal(e(t), want, t);
+  assert.equal(e('Cerchiamo una persona precisa', 'Contabile esperto/a'), 'some');
+});
+test('languages and tools', () => {
+  const r = analyse('- Ottima conoscenza della lingua inglese (C1)\n- Gradita la conoscenza del tedesco\n- Buon uso di Excel, SAP e Zucchetti\nExcellent team');
+  assert.deepEqual(r.lang, { English: 'strong', German: 'plus' }); assert.deepEqual(r.tools, ['Excel', 'SAP', 'Zucchetti']);
+  assert.deepEqual(analyse('Azienda multinazionale inglese cerca contabile. Excellent team. Mi sap dire').tools, []); assert.deepEqual(analyse('Gruppo tedesco leader').lang, {});
+});
+test('repeats are hidden, other towns stay', () => {
+  const x = (id: string, o: object = {}) => ({ id, source: 'adecco', title: 'Buyer', company: '', place: 'Torino', mark: null, closedOn: null, posted: '2026-12-01', nlp: { ...analyse('a'.repeat(300)) }, ...o });
+  const ids = (l: ReturnType<typeof x>[]) => withoutCopies(l).map(j => j.id);
+  assert.deepEqual(ids([x('1'), x('2', { posted: '2026-12-21' }), x('3', { place: 'Lodi' })]), ['2', '3']);
+  assert.deepEqual(ids([x('1', { mark: 'applied' }), x('2', { posted: '2026-12-21' })]), ['1']); assert.deepEqual(ids([x('1', { nlp: analyse('') }), x('2', { nlp: analyse('') })]), ['1', '2']);
+  assert.deepEqual(blocks('Requisiti\nnull\n- SAP\n- SAP').map(b => b.kind), ['head', 'item']);
 });

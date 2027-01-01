@@ -1,17 +1,21 @@
-import { CLEAR_DAYS, SOURCES, withoutCopies, type Job } from '../shared/keywords.ts';
-import { enabled, start, step, tick } from './steps.ts';
+import { CLEAR_DAYS, SOURCES } from '../shared/keywords.ts';
+import { enabled, reread, start, step, tick } from './steps.ts';
 import type { Keys } from './apis.ts';
 
 type Env = Keys & { DB: D1Database; ASSETS: Fetcher; APP_PASSCODE?: string };
 const MARKS = ['saved', 'applied', 'skipped'];
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { 'cache-control': 'no-store' } });
 
-const AD = `SELECT j.data, j.run, j.first_seen, j.posted, COALESCE(j.closed_on, CASE WHEN j.closes < ?1 THEN j.closes END) closed_on, m.mark, substr(m.updated,1,10) marked_on
-  FROM jobs j LEFT JOIN marks m ON m.id=j.id`;
-function toAd(r: any): Job {
-  const dayAgo = new Date(Date.now() - 864e5).toISOString();
-  return { ...JSON.parse(r.data), run: r.run, firstSeen: r.first_seen, closedOn: r.closed_on, mark: r.mark, markedOn: r.marked_on,
-    isNew: r.first_seen >= dayAgo && (r.run > 1 || (r.posted ?? '') >= dayAgo.slice(0, 10)) }; // in the first refresh, go by the posting date
+// The free plan allows very little computing per call. So the database writes the JSON itself, in pages,
+// and the browser does the rest (see toAd and withoutCopies in shared/keywords.ts).
+const PAGE = 250;
+const adsPage = (where: string) => `SELECT '[' || COALESCE(group_concat(x), '') || ']' ads, count(*) n, max(rid) last FROM (
+  SELECT j.rowid rid, json_object('data', json(j.data), 'run', j.run, 'first_seen', j.first_seen, 'posted', j.posted,
+    'closed_on', COALESCE(j.closed_on, CASE WHEN j.closes < ?1 THEN j.closes END), 'mark', m.mark, 'marked_on', substr(m.updated,1,10)) x
+  FROM jobs j LEFT JOIN marks m ON m.id=j.id WHERE j.data IS NOT NULL AND j.rowid > ?2 AND (${where}) ORDER BY j.rowid LIMIT ${PAGE})`;
+async function sendAds(q: D1PreparedStatement) {
+  const r = (await q.first<{ ads: string; n: number; last: number | null }>())!;
+  return new Response(`{"ads":${r.ads},"next":${r.n === PAGE ? r.last : null}}`, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
 async function allowed(req: Request, env: Env) {
@@ -27,24 +31,20 @@ export default {
     if (!env.APP_PASSCODE) return json({ error: 'Set a passcode first: npx wrangler secret put APP_PASSCODE' }, 503);
     if (!(await allowed(req, env))) return json({ error: 'Wrong passcode' }, 401);
 
+    const today = new Date().toISOString().slice(0, 10), after = Number(searchParams.get('after')) || 0;
     if (pathname === '/api/jobs' && req.method === 'GET') {
       // Nothing is ever deleted. This list holds what the tabs need: marked ads, recent open ads, and ads closed in the last 60 days.
-      const days = (n: number) => new Date(Date.now() - n * 864e5).toISOString(), today = days(0).slice(0, 10);
-      const [jobs, feeds, runs, queue] = await env.DB.batch<any>([
-        env.DB.prepare(`${AD} WHERE j.data IS NOT NULL AND (m.mark IS NOT NULL OR j.closed_on >= ?2 OR (j.closed_on IS NULL AND j.first_seen >= ?3))`).bind(today, days(60).slice(0, 10), days(CLEAR_DAYS + 1)),
-        env.DB.prepare('SELECT source, error FROM feeds'),
-        env.DB.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 400'),
-        env.DB.prepare(`SELECT count(*) n FROM jobs WHERE state='queued'`),
-      ]);
-      return json({
-        jobs: withoutCopies(jobs.results.map(toAd)),
-        feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n,
-        noKey: Object.keys(SOURCES).filter(s => !enabled(env).includes(s)),
-      });
+      const days = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
+      return sendAds(env.DB.prepare(adsPage('m.mark IS NOT NULL OR j.closed_on >= ?3 OR (j.closed_on IS NULL AND j.first_seen >= ?4)')).bind(today, after, days(60).slice(0, 10), days(CLEAR_DAYS + 1)));
     }
-    if (pathname === '/api/run' && req.method === 'GET') { // everything one refresh found, also closed and cleared ads
-      const r = await env.DB.prepare(`${AD} WHERE j.data IS NOT NULL AND j.run = ?2`).bind(new Date().toISOString().slice(0, 10), Number(searchParams.get('id')) || 0).all<any>();
-      return json(r.results.map(toAd));
+    if (pathname === '/api/run' && req.method === 'GET') // everything one refresh found, also closed and cleared ads
+      return sendAds(env.DB.prepare(adsPage('j.run = ?3')).bind(today, after, Number(searchParams.get('id')) || 0));
+    if (pathname === '/api/state' && req.method === 'GET') {
+      const [feeds, runs, queue] = await env.DB.batch<any>([
+        env.DB.prepare('SELECT source, error FROM feeds'), env.DB.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 400'), env.DB.prepare(`SELECT count(*) n FROM jobs WHERE state='queued'`),
+      ]);
+      const on = enabled(env);
+      return json({ feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n, noKey: Object.keys(SOURCES).filter(s => !on.includes(s)) });
     }
     if (pathname === '/api/texts' && req.method === 'POST') {
       const ids = (await req.json<{ ids?: unknown }>().catch(() => null))?.ids;
@@ -61,6 +61,7 @@ export default {
       return json({ ok: true });
     }
     if (pathname === '/api/refresh' && req.method === 'POST') { await start(env.DB, 'manual'); return json(await step(env.DB, env)); }
+    if (pathname === '/api/reread' && req.method === 'POST') return json({ left: await reread(env.DB) });
     if (pathname === '/api/step' && req.method === 'POST') return json(await step(env.DB, env));
     return json({ error: 'Not found' }, 404);
   },
