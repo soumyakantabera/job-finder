@@ -19,7 +19,7 @@ const inTab: Record<string, (j: Job) => boolean> = {
   saved: j => j.mark === 'saved', applied: j => j.mark === 'applied' && !old(j), archive: j => j.mark === 'applied' && old(j), skipped: j => j.mark === 'skipped',
 };
 const EMPTY: Record<string, string> = {
-  home: 'Nothing left to check with these filters. Tick another city or role, or untick a “Hide” box. Older ads are under Refreshes.',
+  home: 'No ads match these filters. Press Clear all to see everything again. Older ads are under Refreshes.',
   saved: 'Press Save on an ad to keep it here.', applied: `Press Applied on an ad after you send your CV. After ${ARCHIVE_DAYS} days it moves to Archive.`, archive: `Jobs you applied to more than ${ARCHIVE_DAYS} days ago move here, grouped by month, with their full text.`, skipped: 'Ads you skip go here.', closed: 'Ads that close stay here with their full text.',
 };
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -73,8 +73,14 @@ function Group({ g, set }: { g: Section; set(id: string, m: string | null): void
     {g.jobs.length > max && <button className="more" onClick={() => setMax(max + 30)}><Icon n="more" />Show more ({g.jobs.length - max})</button>}</section>;
 }
 
+function Facet({ name, hint, on = 0, clear, most = Infinity, children }: { name: string; hint?: string; on?: number; clear?(): void; most?: number; children: ReactNode[] }) {
+  const [all, setAll] = useState(false), max = all ? Infinity : Math.max(most, on), rest = children.length - max;
+  return <fieldset className="facet"><legend>{name}{hint && <small>{hint}</small>}</legend>{on > 0 && clear && <button className="clear" aria-label={`Clear ${name}`} onClick={clear}>Clear</button>}
+    {children.slice(0, max)}{(rest > 0 || (all && children.length > most)) && <button className="clear rest" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${rest} more`}</button>}</fieldset>;
+}
+
 const Opt = ({ on, flip: f, n, children }: { on: boolean; flip(): void; n?: number; children: ReactNode }) =>
-  <label className="opt"><input type="checkbox" checked={!!on} onChange={f} /><span>{children}</span>{n !== undefined && <em>{n}</em>}</label>;
+  <label className={`opt${on ? " on" : n === 0 ? " zero" : ""}`}><input type="checkbox" checked={!!on} onChange={f} /><span>{children}</span>{n !== undefined && <em>{n}</em>}</label>;
 
 const asProblem = (e: unknown, what = ''): string | Problem => (e instanceof ServerError ? { ...e.problem, title: what ? `${what}: ${e.problem.title.toLowerCase()}` : e.problem.title } : `${what ? `${what}: ` : ''}${(e as Error).message}`);
 const ErrorNote = ({ e, close }: { e: string | Problem; close?: () => void }) => <div className="note err problem" role="alert"><div>{typeof e === 'string' ? e : <><b>Error {e.code}: {e.title}</b><span>Reason: {e.reason}</span><span>What to do: {e.fix}</span></>}</div>{close && <button className="btn small" onClick={close}>Close</button>}</div>;
@@ -89,7 +95,7 @@ function Problems() {
 function App() {
   const [data, setData] = useState<Data | null>(null), [backup, setBackup] = useState<{ id: number; jobs: Job[] } | null>(null), [err, setErr] = useState<string | Problem>(''), [gate, setGate] = useState(false), [code, setCode] = useState('');
   const [tab, setTab] = useState<Tab>('home'), [q, setQ] = useState(''), [prog, setProg] = useState<Progress | null>(null), [total, setTotal] = useState(0);
-  const [cities, setCities] = kept('cities', CITIES.map(c => c.id) as string[]), [roles, setRoles] = kept('roles', USUAL), [agencies, setAgencies] = kept('sources', Object.keys(SOURCES));
+  const [cities, setCities] = kept<string[]>('pick.cities', []), [roles, setRoles] = kept<string[]>('pick.roles', []), [agencies, setAgencies] = kept<string[]>('pick.sources', []);
   const [group, setGroup] = kept('group', 'role'), [sort, setSort] = kept('sort', 'best');
   const [hide, setHide] = kept('hide', { senior: true, protectedOnly: true, years: false, unclear: true, intern: false });
   const [skills, setSkills] = kept<string[]>('skills', []), [exps, setExps] = kept<string[]>('exps', []);
@@ -139,7 +145,9 @@ function App() {
   }, [data, q, hide]);
   const expOf = (j: Job): Exp | 'unknown' => j.nlp?.exp ?? 'unknown', skillsOf = (j: Job) => [...Object.keys(j.nlp?.lang ?? {}), ...(j.nlp?.tools ?? [])];
   const okSkill = (j: Job) => skills.every(s => skillsOf(j).includes(s)), okExp = (j: Job) => !exps.length || exps.includes(expOf(j)), okText = (j: Job) => okSkill(j) && okExp(j);
-  const okCity = (j: Job) => (j.lat === null ? !hide.unclear : cities.some(c => c in j.near)), okRole = (j: Job) => j.roles.some(r => roles.includes(r)), okAgency = (j: Job) => agencies.includes(j.source);
+  // In every group, nothing ticked means everything. Roles under "Other fields" show only when ticked.
+  const shownRoles = roles.length ? roles : USUAL;
+  const okCity = (j: Job) => (j.lat === null ? !hide.unclear && !cities.length : !cities.length || cities.some(c => c in j.near)), okRole = (j: Job) => j.roles.some(r => shownRoles.includes(r)), okAgency = (j: Job) => !agencies.length || agencies.includes(j.source);
   const found = (j: Job) => { const t = `${j.title} ${j.company} ${j.place} ${SOURCES[j.source]}`.toLowerCase(); return q.toLowerCase().split(/\s+/).every(w => t.includes(w)); };
   const pick = (t: Tab) => OWN.includes(t) ? (data?.jobs ?? []).filter(j => inTab[t](j) && found(j)) : base.filter(j => inTab[t](j) && okCity(j) && okRole(j) && okAgency(j) && okText(j));
   const count = (t: Tab) => pick(t).length, mine = OWN.includes(tab);
@@ -152,7 +160,7 @@ function App() {
     const smart: Section[] = [];
     if (tab === 'home' && all.length) { // each ad shows once, in the first section it fits
       const take = (x: Omit<Section, 'jobs'>, ok: (j: Job) => boolean, most = Infinity) => { const jobs = list.filter(ok).slice(0, most), ids = new Set(jobs.map(j => j.id)); list = list.filter(j => !ids.has(j.id)); if (jobs.length || x.none) smart.push({ ...x, jobs }); };
-      take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
+      take({ id: 'new', name: 'New', hint: 'found in the last 24 hours', icon: 'star', none: cities.length + roles.length + exps.length + skills.length + agencies.length || q.trim() ? undefined : 'Nothing new right now. The next refresh is from 6:00, or press Refresh.' }, j => j.isNew);
       take({ id: 'closing', name: 'Closing soon', hint: 'in the next 3 days', icon: 'history' }, j => !!j.closes && j.closes <= inDays(3));
       const best = [...list].sort((a, b) => score(b) - score(a)).filter(j => j.junior && !isInternship(j) && (j.years ?? 0) < 2 && !j.fluentItalian).slice(0, 20).map(j => j.id);
       take({ id: 'best', name: 'Best for you', hint: 'junior jobs, no internships, under 2 years asked', icon: 'check' }, j => best.includes(j.id));
@@ -162,7 +170,7 @@ function App() {
       return months.map(m => ({ id: m, name: new Date(`${m}-15T12:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), jobs: list.filter(j => j.markedOn!.startsWith(m)) }));
     }
     // An ad shows once: under its first ticked role, or its closest ticked city.
-    const key = (j: Job) => group === 'role' ? j.roles.find(r => roles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
+    const key = (j: Job) => group === 'role' ? j.roles.find(r => shownRoles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || !cities.length || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
     const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
     return [...smart, ...names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length)];
   }, [data, q, base, tab, cities, roles, agencies, hide, sort, group, skills, exps]);
@@ -197,6 +205,15 @@ function App() {
 
   const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
     <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={tab === 'indeed' ? undefined : here.filter(j => okCity(j) && okAgency(j) && okText(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
+  const picked: [string, () => void][] = tab === 'indeed' ? [] : [
+    ...cities.map(c => [CITIES.find(x => x.id === c)?.name ?? c, () => setCities(flip(cities, c))] as [string, () => void]),
+    ...roles.map(x => [ROLES.find(y => y.id === x)?.name ?? x, () => setRoles(flip(roles, x))] as [string, () => void]),
+    ...exps.map(x => [EXP_NAME[x as Exp], () => setExps(flip(exps, x))] as [string, () => void]),
+    ...skills.map(x => [x, () => setSkills(flip(skills, x))] as [string, () => void]),
+    ...agencies.map(x => [SOURCES[x], () => setAgencies(flip(agencies, x))] as [string, () => void]),
+  ];
+  const clearAll = () => { setCities([]); setRoles([]); setExps([]); setSkills([]); setAgencies([]); setQ(''); };
+  const total0 = here.filter(j => j.roles.some(x => USUAL.includes(x)) && (j.lat !== null || !hide.unclear)).length;
   return <>
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
@@ -208,28 +225,34 @@ function App() {
     {prog?.agencies && <div className="agencies">{prog.agencies.map(a => { const done = a.listed && a.opened === a.total; return <span key={a.source} className={done ? 'done' : ''}><Icon n={done ? 'check' : 'refresh'} spin={!done} /><b>{SOURCES[a.source]}</b>{done ? (a.total ? `${a.total} done` : 'nothing new') : !a.listed && !a.total ? (a.page ? `list page ${a.page} of ${a.pages}` : 'waiting') : `${a.opened} of ${a.total}${a.listed ? '' : `, list page ${a.page} of ${a.pages}`}`}</span>; })}</div>}
     {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
     <div className={mine || tab === 'history' ? 'page wide' : 'page'}>
-      {!mine && tab !== 'history' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters</summary>
-        {tab !== 'indeed' && <><h2>Cities, {RADIUS_KM} km around</h2>
-        {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near).length}>{c.name}</Opt>)}</>}
-        <h2>Roles <button onClick={() => setRoles(roles.length ? [] : USUAL)}>{roles.length ? 'Clear' : 'Usual roles'}</button></h2>{fields(true)}
-        <h2>Other fields</h2>{fields(false)}
-        {tab !== 'indeed' && <><h2>Experience {exps.length > 0 && <button onClick={() => setExps([])}>Show all</button>}</h2>
-        {(Object.keys(EXP_NAME) as (Exp | 'unknown')[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && expOf(j) === e).length}>{EXP_NAME[e]}</Opt>)}
-        <h2>Must mention {skills.length > 0 && <button onClick={() => setSkills([])}>Clear</button>}</h2>
-        {['English', 'German', 'French', 'Spanish', ...TOOLS.map(t => t[0])].map(s => ({ s, n: here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okText(j) && skillsOf(j).includes(s)).length })).filter(x => x.n || skills.includes(x.s)).map(({ s, n }) => <Opt key={s} on={skills.includes(s)} flip={() => setSkills(flip(skills, s))} n={n}>{s}</Opt>)}
-        <h2>Sources</h2>
-        {Object.entries(SOURCES).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && okText(j) && j.source === id).length}>{n}</Opt>)}
-        <h2>Hide</h2>
-        {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}</>}
+      {!mine && tab !== 'history' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters{picked.length > 0 && <span className="n">{picked.length}</span>}</summary>
+        <p className="tip">Nothing ticked shows everything. Tick to see only those ads.</p>
+        {tab !== 'indeed' && <Facet name={`Cities, ${RADIUS_KM} km around`} on={cities.length} clear={() => setCities([])}>
+          {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near).length}>{c.name}</Opt>)}</Facet>}
+        <Facet name="Roles" on={roles.length} clear={() => setRoles([])}>{fields(true)}</Facet>
+        <Facet name="Other fields" hint="shown only when ticked">{fields(false)}</Facet>
+        {tab !== 'indeed' && <>
+          <Facet name="Experience" on={exps.length} clear={() => setExps([])}>
+            {(Object.keys(EXP_NAME) as (Exp | 'unknown')[]).map(e => <Opt key={e} on={exps.includes(e)} flip={() => setExps(flip(exps, e))} n={here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okSkill(j) && expOf(j) === e).length}>{EXP_NAME[e]}</Opt>)}</Facet>
+          <Facet name="Must mention" hint={skills.length > 1 ? 'all of them' : undefined} on={skills.length} clear={() => setSkills([])} most={8}>
+            {['English', 'German', 'French', 'Spanish', ...TOOLS.map(t => t[0])].map(s => ({ s, n: here.filter(j => okCity(j) && okRole(j) && okAgency(j) && okText(j) && skillsOf(j).includes(s)).length })).filter(x => x.n || skills.includes(x.s))
+              .sort((a, b) => Number(skills.includes(b.s)) - Number(skills.includes(a.s)) || b.n - a.n).map(({ s, n }) => <Opt key={s} on={skills.includes(s)} flip={() => setSkills(flip(skills, s))} n={n}>{s}</Opt>)}</Facet>
+          <Facet name="Sources" on={agencies.length} clear={() => setAgencies([])}>
+            {Object.entries(SOURCES).filter(([id]) => agencies.includes(id) || !data?.noKey.includes(id)).map(([id, n]) => <Opt key={id} on={agencies.includes(id)} flip={() => setAgencies(flip(agencies, id))} n={here.filter(j => okCity(j) && okRole(j) && okText(j) && j.source === id).length}>{n}</Opt>)}</Facet>
+          <Facet name="Hide these ads" hint="ticked ads are left out">
+            {([['intern', 'Internships'], ['senior', 'Senior and manager'], ['years', '2 or more years asked'], ['protectedOnly', 'Protected categories only'], ['unclear', 'Place not clear']] as const).map(([k, n]) => <Opt key={k} on={hide[k]} flip={() => setHide({ ...hide, [k]: !hide[k] })}>{n}</Opt>)}</Facet>
+        </>}
       </details>}
       <main>
         {err && <ErrorNote e={err} close={() => setErr('')} />}
-        {tab === 'indeed' ? <Indeed cities={cities} roles={roles} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
+        {tab === 'indeed' ? <Indeed cities={cities} roles={shownRoles} /> : tab === 'history' ? <History data={data} backup={backup} setBackup={setBackup} set={set} download={download} fail={setErr} /> : <>
           <div className="bar">
             <input id="search" type="search" aria-label="Search title, town or agency" placeholder="Search title, town or agency" value={q} onChange={e => setQ(e.target.value)} />
             <select id="group" aria-label="Group by" value={group} onChange={e => setGroup(e.target.value)}><option value="role">Group by role</option><option value="city">Group by city</option><option value="agency">Group by source</option><option value="none">No groups</option></select>
             <select id="sort" aria-label="Order" value={sort} onChange={e => setSort(e.target.value)}><option value="best">Best match</option><option value="new">Newest</option><option value="closes">Closing soon</option></select>
           </div>
+          {!mine && data && (picked.length > 0 || q.trim()) && <div className="picked"><span>{tab === 'home' ? <><b>{count('home').toLocaleString('en-GB')}</b> of {total0.toLocaleString('en-GB')} ads</> : <><b>{count(tab)}</b> ads</>}</span>
+            {picked.map(([name, drop]) => <button key={name} className="chip" aria-label={`Remove filter ${name}`} onClick={drop}>{name}<Icon n="close" /></button>)}<button className="clear" onClick={clearAll}>Clear all</button></div>}
           {groups.map(g => <Group key={`${tab}${group}${g.id}`} g={g} set={set} />)}
           {data && !groups.length && <div className="box empty">{tab === 'home' && data.runs.length === 1 && !data.runs[0].finished ? 'Reading the agencies for the first time. Ads appear here in a few minutes, while this page stays open.' : data.runs.length ? EMPTY[tab] : 'No ads yet. Press Refresh to read the agencies. The first time takes a while.'}</div>}
           {tab === 'home' && data && <p className="foot">Home clears every {CLEAR_DAYS / 7} weeks. Next: {day(inLocal(clearing().next))}. Cleared ads stay under Refreshes.</p>}

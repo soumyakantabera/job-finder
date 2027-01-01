@@ -25,6 +25,9 @@ function item(source: string, r: { id: string; title: string; company: string; p
   } }];
 }
 
+/** "Moncalieri (TO)" or "Torino, TO" as town and province. */
+export const town = (s: string): [string, string?] => { const m = s.match(/^(.+?)\s*\(([A-Za-z]{2})\)\s*$/); if (m) return [m[1].trim(), m[2].toUpperCase()]; const [a, b] = s.split(',').map(x => x.trim()); return [a, b]; };
+
 const TYPE: Record<string, string> = { 'full-time': 'Full time', 'part-time': 'Part time', full_time: 'Full time', part_time: 'Part time', permanent: 'Permanent', contract: 'Fixed term', temporary: 'Temporary', internship: 'Internship',
   'tempo pieno': 'Full time', 'tempo indeterminato': 'Permanent', 'tempo determinato': 'Fixed term', stage: 'Internship', apprendistato: 'Apprenticeship' };
 const type = (...v: unknown[]) => { const t = v.map(x => String(x ?? '').trim()).filter(Boolean).map(x => TYPE[x.toLowerCase()] ?? x); return (t.length > 1 ? t.filter(x => x !== 'Full time') : t).join(', '); };
@@ -47,7 +50,7 @@ export const API: Record<string, Api> = {
       // Ids are longer than JavaScript numbers allow, so keep them as text.
       const d = JSON.parse(body.replace(/"id"\s*:\s*(-?\d+)/g, '"id":"$1"')) as { jobs?: any[] };
       if (!Array.isArray(d.jobs)) throw new Error('unexpected answer');
-      return d.jobs.flatMap(j => { const [place, province] = String(j.location ?? '').split(',').map(s => s.trim());
+      return d.jobs.flatMap(j => { const [place, province] = town(String(j.location ?? ''));
         return item('jooble', { id: String(j.id ?? ''), title: String(j.title ?? ''), company: String(j.company ?? ''), place, province, url: String(j.link ?? ''), snippet: String(j.snippet ?? ''), pay: pay({ value: String(j.salary ?? '') }), contract: type(j.type), posted: date(j.updated) }); });
     },
   },

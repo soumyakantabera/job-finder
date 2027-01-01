@@ -134,3 +134,9 @@ test('error codes have a reason', () => {
   assert.equal(agencyError(new Error('503')), '503'); assert.equal(agencyError(Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })), 'TIMEOUT'); assert.equal(agencyError(new TypeError('fetch failed')), 'NETWORK');
   for (const c of ['403', '429', '503', '521', 'EMPTY', 'TIMEOUT', '418']) assert.ok(agencyReason(c).length > 10);
 });
+import { town } from '../worker/apis.ts';
+import { locate } from '../worker/geo.ts';
+test('Jooble towns with a province in brackets', () => {
+  assert.deepEqual(town('Moncalieri (TO)'), ['Moncalieri', 'TO']); assert.deepEqual(town('Torino, TO'), ['Torino', 'TO']); assert.deepEqual(town('Milano'), ['Milano', undefined]);
+  for (const s of ["Ozzano dell'Emilia (BO)", 'San Lazzaro di Savena (BO)', 'Sesto San Giovanni (MI)', 'Zola Predosa (BO)', 'Cerea (VR)', 'Vimercate (MB)']) { const [a, b] = town(s), p = locate([a], b); assert.ok(p && !p.approx, s); }
+});

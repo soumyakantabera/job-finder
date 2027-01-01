@@ -1,10 +1,10 @@
 import type { Stored } from '../shared/keywords.ts';
 import { flags, matchRoles } from './match.ts';
-import { locateTail, near } from './geo.ts';
+import { locate, locateTail, near } from './geo.ts';
 import { readAd, toJob } from './parse.ts';
 import { agencyError } from '../shared/errors.ts';
 import { analyse, VERSION } from '../shared/text.ts';
-import { API, type Keys } from './apis.ts';
+import { API, town, type Keys } from './apis.ts';
 import { SOURCE, UA } from './sources.ts';
 
 // A refresh is a list of small steps, because Cloudflare limits the work in one call.
@@ -231,7 +231,13 @@ export async function reread(db: D1Database, most = 25): Promise<number> {
   const old = `data IS NOT NULL AND COALESCE(json_extract(data,'$.nlp.v'),0) < ${VERSION}`;
   const rows = (await db.prepare(`SELECT id, data, full_text t FROM jobs WHERE ${old} ORDER BY run DESC LIMIT ?`).bind(most).all<{ id: string; data: string; t: string | null }>()).results;
   if (!rows.length) return 0;
-  await db.batch(rows.map(r => { const job = JSON.parse(r.data) as Stored; understand(job, r.t ?? ''); return db.prepare('UPDATE jobs SET data=? WHERE id=?').bind(JSON.stringify(job), r.id); }));
+  await db.batch(rows.map(r => { const job = JSON.parse(r.data) as Stored; understand(job, r.t ?? '');
+    if (job.source === 'jooble' && job.lat === null) { // stored before towns like "Moncalieri (TO)" were understood
+      const [place, province] = town(job.place), at = locate([place], province), close = at ? near(at) : {};
+      if (at && !Object.keys(close).length) return db.prepare(`UPDATE jobs SET state='rejected', data=NULL WHERE id=?`).bind(r.id);
+      if (at) Object.assign(job, { place, lat: at.lat, lon: at.lon, approx: at.approx, near: close });
+    }
+    return db.prepare('UPDATE jobs SET data=? WHERE id=?').bind(JSON.stringify(job), r.id); }));
   return (await db.prepare(`SELECT count(*) n FROM jobs WHERE ${old}`).first<{ n: number }>())!.n;
 }
 
