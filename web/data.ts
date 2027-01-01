@@ -70,7 +70,7 @@ export async function texts(ids: string[]): Promise<Record<string, string>> {
 export const reread = () => api<{ left: number }>('/api/reread', {});
 export const sortNext = () => api<{ left: number; error?: string }>('/api/sort', {});
 const dataUrl = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('The file could not be opened.')); r.readAsDataURL(f); });
-export const loadCvs = (): Promise<Cv[]> => (PREVIEW ? Promise.resolve([]) : api<Cv[]>('/api/cvs'));
+export const loadCvs = (): Promise<Cv[]> => (PREVIEW ? Promise.resolve([]) : api<Cv[]>('/api/cvs').then(l => (Array.isArray(l) ? l : [])));
 export const cvFile = (slot: string) => api<{ name: string; file: string | null }>(`/api/cv?slot=${slot}`);
 export const removeCv = (slot: string) => api('/api/cv/delete', { slot });
 export async function readFile(f: File) {

@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { createContext, useContext, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, createContext, useContext, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
 import { blocks, EXP_NAME, LEVEL_NAME, TOOLS, VERSION, type Exp } from '../shared/text';
 import { agencyReason, type Problem } from '../shared/errors';
@@ -341,4 +341,11 @@ function History({ data, backup, setBackup, set, download, fail }: { data: Data 
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+/** If something unexpected happens, say so instead of showing an empty page. */
+class Safe extends Component<{ children: ReactNode }, { e: Error | null }> {
+  state = { e: null as Error | null };
+  static getDerivedStateFromError(e: Error) { return { e }; }
+  render() { return this.state.e ? <div className="page wide"><ErrorNote e={{ code: 'PAGE', title: 'The page could not be shown', reason: this.state.e.message, fix: 'Press Ctrl + F5. If it comes back, send a screenshot to Claude. Your data is safe.' }} /></div> : this.props.children; }
+}
+
+createRoot(document.getElementById('root')!).render(<Safe><App /></Safe>);
