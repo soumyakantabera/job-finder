@@ -132,7 +132,7 @@ function App() {
       for (let p = await first(), i = 0; ; p = await nextStep()) {
         if (!p.running) break;
         setProg(p); 
-        if (++i % 3 === 0) await reload();
+        if (++i % 12 === 0) await reload(); // each reload reads the whole list, and the database has a daily limit
         if (p.waiting) await new Promise(r => setTimeout(r, 20_000));
       }
     } catch (e) { failed = asProblem(e); }

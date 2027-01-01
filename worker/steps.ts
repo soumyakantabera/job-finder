@@ -4,7 +4,7 @@ import { locate, locateTail, near } from './geo.ts';
 import { giContract, readAd, toJob } from './parse.ts';
 import { agencyError } from '../shared/errors.ts';
 import { analyse, VERSION } from '../shared/text.ts';
-import { queueAds } from './ai.ts';
+import { queueAds, WAIT_INDEX } from './ai.ts';
 import { API, town, type Keys } from './apis.ts';
 import { SOURCE, UA } from './sources.ts';
 
@@ -90,6 +90,9 @@ async function left(db: D1Database, run: number, keys: Keys) {
 async function finish(db: D1Database, run: number) {
   await queueAds(db);
   await db.batch([
+    // Jooble brought some Gi Group ads before Gi Group was read directly. The copy goes when the original is here, unless you marked it.
+    db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source='jooble' AND state='open' AND data->>'company' LIKE 'Gi Group%' AND id NOT IN (SELECT id FROM marks)
+      AND lower(data->>'title') IN (SELECT lower(data->>'title') FROM jobs WHERE source='gigroup' AND state='open')`).bind(now().slice(0, 10)),
     db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE state='open' AND closes < ?1`).bind(now().slice(0, 10)),
     db.prepare(`UPDATE runs SET finished=?2, added=(SELECT count(*) FROM jobs WHERE run=?1 AND data IS NOT NULL),
       closed=(SELECT count(*) FROM jobs WHERE state='closed' AND data IS NOT NULL AND closed_on >= substr(runs.started,1,10)) WHERE id=?1`).bind(run, now()),
@@ -239,9 +242,12 @@ export function understand(job: Stored, text: string) {
 }
 /** Processes stored ads again after the text rules changed. Returns how many are left. */
 export async function reread(db: D1Database, most = 20): Promise<number> {
+  // The free plan allows 5 million rows read a day and the timer calls this all day long, so the note in row 2 of "busy" saves looking through every ad.
+  const note = `text ${VERSION}`;
+  if ((await db.prepare('SELECT until FROM busy WHERE id=2').first<{ until: string }>())?.until === note) return 0;
   const old = `data IS NOT NULL AND COALESCE(json_extract(data,'$.nlp.v'),0) < ${VERSION}`;
   const rows = (await db.prepare(`SELECT id, data, full_text t FROM jobs WHERE ${old} ORDER BY run DESC LIMIT ?`).bind(most).all<{ id: string; data: string; t: string | null }>()).results;
-  if (!rows.length) return 0;
+  if (!rows.length) { await db.batch([db.prepare(WAIT_INDEX), db.prepare('INSERT OR REPLACE INTO busy VALUES (2, ?)').bind(note)]); return 0; }
   await db.batch(rows.map(r => { const job = JSON.parse(r.data) as Stored; understand(job, r.t ?? '');
     if (job.source === 'jooble' && job.lat === null) { // stored before towns like "Moncalieri (TO)" were understood
       const [place, province] = town(job.place), at = locate([place], province), close = at ? near(at) : {};

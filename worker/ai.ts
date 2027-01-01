@@ -26,6 +26,8 @@ type Answer = { answers: { role: { choice: string; confidence?: number }; entry:
 export const queueAds = (db: D1Database) => db.prepare(`INSERT OR IGNORE INTO ai_sort (id, model) SELECT id, '${ASK}' FROM jobs WHERE state='open' AND data IS NOT NULL
   ORDER BY json_extract(data,'$.roles[0]') IN ('buying','customer','hr'), first_seen DESC`).run();
 
+/** Finds waiting ads without reading the whole table. */
+export const WAIT_INDEX = 'CREATE INDEX IF NOT EXISTS ai_wait ON ai_sort(model) WHERE answer IS NULL';
 export const WAITING = `SELECT count(*) n FROM ai_sort WHERE model='${ASK}' AND answer IS NULL AND tries < 3`;
 export const SORTED = `s.model='${ASK}'`;
 /** Sorts the next waiting ads. Returns how many still wait. */
