@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
+import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type Job } from '../shared/keywords';
 import { load, mark, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
 import { Icon, type IconName } from './icon';
 import './style.css';
@@ -148,11 +148,15 @@ function App() {
     put(m, m ? inDays(0) : null); setUndo(again ? { id, title: j.title, was, now: m } : null);
     mark(id, m).catch(e => { put(was, on); setUndo(null); setErr(`Not saved: ${e.message}`); });
   }, []);
-  const download = async (list: Job[], name: string) => {
+  const download = async (list: Job[], name: string, about: object = {}, step?: (n: number) => void) => {
     try {
-      const t = await texts(list.map(j => j.id));
-      const url = URL.createObjectURL(new Blob([JSON.stringify(list.map(j => ({ title: j.title, company: j.company, source: SOURCES[j.source], place: j.place, pay: j.pay, contract: j.contract, posted: j.posted, closes: j.closes, closed: j.closedOn, mark: j.mark, markedOn: j.markedOn, url: j.url, text: t[j.id] })), null, 1)], { type: 'application/json' }));
-      Object.assign(document.createElement('a'), { href: url, download: `ads-${name}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const t: Record<string, string> = {};
+      for (let i = 0; i < list.length; i += 100) { step?.(i); Object.assign(t, await texts(list.slice(i, i + 100).map(j => j.id))); }
+      const ads = list.map(j => ({ title: j.title, company: j.company, source: SOURCES[j.source], roles: j.roles.map(r => ROLES.find(x => x.id === r)?.name), place: j.place, kmFrom: Object.fromEntries(Object.entries(j.near).map(([c, km]) => [CITIES.find(x => x.id === c)?.name, km])),
+        pay: j.pay, contract: j.contract, internship: isInternship(j), junior: j.junior, yearsAsked: j.years, strongItalian: j.fluentItalian, found: inLocal(new Date(j.firstSeen)), posted: j.posted, closes: j.closes, closed: j.closedOn,
+        status: j.mark ? `${j.mark[0].toUpperCase()}${j.mark.slice(1)}` : '', statusDate: j.markedOn, url: j.url, text: t[j.id] ?? '' }));
+      const url = URL.createObjectURL(new Blob([JSON.stringify({ ...about, exported: inLocal(new Date()), count: ads.length, ads }, null, 1)], { type: 'application/json' }));
+      Object.assign(document.createElement('a'), { href: url, download: `jobs-${name}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (e) { setErr(`Not downloaded: ${(e as Error).message}`); }
   };
 
@@ -211,14 +215,36 @@ function Indeed({ cities, roles }: { cities: string[]; roles: string[] }) {
   </>;
 }
 
+const dayMonth = (d: Date, year = false) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(year && { year: 'numeric' }) });
+function Backups({ data, download, fail }: { data: Data; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string): void }) {
+  const [busy, setBusy] = useState(''), [note, setNote] = useState('');
+  const list = periods().map(p => ({ ...p, name: `${inLocal(p.from)}-to-${inLocal(p.lastDay)}`, runs: data.runs.filter(r => new Date(r.started) >= p.from && new Date(r.started) < p.to) })).filter(p => p.runs.length);
+  const get = async (p: (typeof list)[number]) => {
+    setBusy(p.name); setNote('Collecting ads…');
+    try {
+      const ads: Job[] = [];
+      for (const r of [...p.runs].reverse()) if (r.added !== 0) ads.push(...await runAds(r.id));
+      await download(ads, p.name, { period: { from: inLocal(p.from), to: inLocal(p.lastDay) } }, n => setNote(`${n} of ${ads.length} ads…`));
+    } catch (e) { fail(`Not downloaded: ${(e as Error).message}`); }
+    setBusy('');
+  };
+  return <section className="box"><header><h2>Backups</h2><span className="hint">one file for each {CLEAR_DAYS / 7} weeks, all ads with full text and your Saved, Applied or Skipped status</span></header>
+    {list.map(p => { const now = p.to > new Date(), n = p.runs.reduce((a, r) => a + (r.added ?? 0), 0);
+      return <div className="backup" key={p.name}><div><b>{dayMonth(p.from, p.from.getFullYear() !== p.lastDay.getFullYear())} to {dayMonth(p.lastDay, true)}</b><span className="hint">{n.toLocaleString('en-GB')} ads. {now ? `On Home until ${dayMonth(p.to)}, still growing` : 'Cleared from Home'}</span></div>
+        <button className="btn" disabled={!!busy || PREVIEW} title={PREVIEW ? 'Works on your own site' : undefined} onClick={() => get(p)}><Icon n={busy === p.name ? 'refresh' : 'download'} spin={busy === p.name} />{busy === p.name ? note : 'Download JSON'}</button></div>; })}
+    {!list.length && <p className="none">The first backup appears after the first refresh.</p>}</section>;
+}
+
 type Backup = { id: number; jobs: Job[] } | null;
-function History({ data, backup, setBackup, set, download, fail }: { data: Data | null; backup: Backup; setBackup(b: Backup): void; set(id: string, m: string | null): void; download(l: Job[], name: string): void; fail(m: string): void }) {
+function History({ data, backup, setBackup, set, download, fail }: { data: Data | null; backup: Backup; setBackup(b: Backup): void; set(id: string, m: string | null): void; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string): void }) {
   const [busy, setBusy] = useState(0), bad = data?.feeds.filter(f => f.error) ?? [], last = clearing().last;
   const open = (id: number) => { if (backup?.id === id) return setBackup(null); setBusy(id); runAds(id).then(jobs => setBackup({ id, jobs }), e => fail(`Backup not loaded: ${e.message}`)).finally(() => setBusy(0)); };
   return <>
-    <p className="note">The site refreshes once a day, from 6:00 Italian time. Every {CLEAR_DAYS / 7} weeks Home is emptied. Every ad stays here, under the date it was found, with its full text.</p>
+    <p className="note">The site refreshes once a day, from 6:00 Italian time. Every {CLEAR_DAYS / 7} weeks Home is emptied, but nothing is deleted: every ad stays here.</p>
     {bad.map(f => <p key={f.source} className="note err">{SOURCES[f.source]}: {f.error}. Its ads may be out of date.</p>)}
     {data?.noKey.map(s => <p key={s} className="note">{SOURCES[s]} is off because it has no key yet. The README shows how to add one.</p>)}
+    {data && <Backups data={data} download={download} fail={fail} />}
+    <h2 className="sub">Refresh by refresh</h2>
     {data?.runs.map(r => {
       const on = backup?.id === r.id, when = new Date(r.started).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
       const groups = on ? ROLES.map(x => ({ id: x.id, name: x.name, jobs: backup.jobs.filter(j => j.roles[0] === x.id) })).filter(g => g.jobs.length) : [];

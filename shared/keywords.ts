@@ -67,8 +67,14 @@ export const ARCHIVE_DAYS = 30;
 // Home empties at 6:00 every CLEAR_DAYS days, counted from CLEAR_FROM. Cleared ads stay under Refreshes.
 export const CLEAR_DAYS = 14;
 export const CLEAR_FROM = '2027-01-01';
+const at = (n: number) => { const [y, m, d] = CLEAR_FROM.split('-').map(Number); return new Date(y, m - 1, d + n * CLEAR_DAYS, 6); };
+/** All two-week periods so far, newest first. */
+export function periods(now = new Date()) {
+  const out: { from: Date; to: Date; lastDay: Date }[] = [];
+  for (let n = 0; at(n) <= now; n++) { const to = at(n + 1); out.unshift({ from: at(n), to, lastDay: new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1, 12) }); }
+  return out;
+}
 export function clearing(now = new Date()) {
-  const [y, m, d] = CLEAR_FROM.split('-').map(Number), at = (n: number) => new Date(y, m - 1, d + n * CLEAR_DAYS, 6);
   let n = Math.floor((now.getTime() - at(0).getTime()) / (CLEAR_DAYS * 864e5)) + 1;
   while (at(n) > now) n--;
   return { last: at(n), next: at(n + 1) };

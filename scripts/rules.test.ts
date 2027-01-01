@@ -95,3 +95,9 @@ test('Manpower topic pages', () => {
   const html = '<html><h2 class="title manpower"><a aria-label="x" href="/it/annuncio-lavoro/a/contabilita/addettoacontabilitaebilancio/1078434">Addetto/a Contabilit&agrave; e bilancio</a></h2><h2><a href="/it/annuncio-lavoro/a/b/saldatore/1078435">Saldatore</a></h2>';
   assert.deepEqual(SOURCE.manpower.read(html).map(x => x.id), ['manpower:1078434']);
 });
+
+import { periods } from '../shared/keywords.ts';
+test('two-week backup periods', () => {
+  const p = (s: string) => periods(new Date(s)).map(x => `${x.from.getMonth() + 1}/${x.from.getDate()}-${x.lastDay.getMonth() + 1}/${x.lastDay.getDate()}`);
+  assert.deepEqual(p('2027-01-01T16:00'), ['1/1-1/14']); assert.deepEqual(p('2027-01-15T05:00'), ['1/1-1/14']); assert.deepEqual(p('2027-01-30T10:00'), ['1/29-2/11', '1/15-1/28', '1/1-1/14']);
+});
