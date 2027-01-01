@@ -170,8 +170,8 @@ function App() {
       <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
     </div>
     {prog && <div className="progress"><i style={{ width: `${total ? Math.max(4, 100 - 100 * prog.adsLeft / total) : 4}%` }} /></div>}
-    <div className={mine ? 'page wide' : 'page'}>
-      {!mine && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters</summary>
+    <div className={mine || tab === 'history' ? 'page wide' : 'page'}>
+      {!mine && tab !== 'history' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters</summary>
         <h2>Cities, {RADIUS_KM} km around</h2>
         {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={here.filter(j => okRole(j) && okAgency(j) && c.id in j.near).length}>{c.name}</Opt>)}
         <h2>Roles <button onClick={() => setRoles(roles.length ? [] : USUAL)}>{roles.length ? 'Clear' : 'Usual roles'}</button></h2>{fields(true)}
