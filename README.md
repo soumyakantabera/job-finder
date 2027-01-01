@@ -1,4 +1,4 @@
-# Job finder
+# JobFinder by Soumyakanta Bera
 
 Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Michael Page and Hays, plus Jooble and Adzuna. Indeed opens as ready-made searches.
 

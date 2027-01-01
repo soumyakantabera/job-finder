@@ -161,13 +161,13 @@ function App() {
   };
 
   if (gate) return <form className="gate" onSubmit={e => { e.preventDefault(); store.set('passcode', code); reload(); }}>
-    <h1>Job finder</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <div className="note err" role="alert">{err}</div>}</form>;
+    <h1>JobFinder by Soumyakanta Bera</h1><label htmlFor="code">Passcode</label><input id="code" type="password" autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /><button className="btn go"><Icon n="enter" />Open</button>{err && <div className="note err" role="alert">{err}</div>}</form>;
 
   const last = data?.runs.find(r => r.finished), fields = (on: boolean) => ROLES.filter(r => r.on === on).map(r =>
     <Opt key={r.id} on={roles.includes(r.id)} flip={() => setRoles(flip(roles, r.id))} n={here.filter(j => okCity(j) && okAgency(j) && j.roles.includes(r.id)).length}>{r.name}</Opt>);
   return <>
     <div className="top"><div>
-      <h1>Job finder</h1>
+      <h1>JobFinder by Soumyakanta Bera</h1>
       <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? (prog.agenciesLeft ? `Reading agencies, ${prog.agenciesLeft} left` : prog.waiting ? `Waiting for an agency, ${prog.adsLeft} ads left` : `Opening ads, ${prog.adsLeft} left`) : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : 'Loading…'}</span>
       <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
     </div>
@@ -229,8 +229,8 @@ function Backups({ data, download, fail }: { data: Data; download(l: Job[], name
     setBusy('');
   };
   return <section className="box"><header><h2>Backups</h2><span className="hint">one file for each {CLEAR_DAYS / 7} weeks, all ads with full text and your Saved, Applied or Skipped status</span></header>
-    {list.map(p => { const now = p.to > new Date(), n = p.runs.reduce((a, r) => a + (r.added ?? 0), 0);
-      return <div className="backup" key={p.name}><div><b>{dayMonth(p.from, p.from.getFullYear() !== p.lastDay.getFullYear())} to {dayMonth(p.lastDay, true)}</b><span className="hint">{n.toLocaleString('en-GB')} ads. {now ? `On Home until ${dayMonth(p.to)}, still growing` : 'Cleared from Home'}</span></div>
+    {list.map(p => { const now = p.to > new Date(), live = p.runs.some(r => !r.finished), n = p.runs.reduce((a, r) => a + (r.added ?? data.jobs.filter(j => j.run === r.id).length), 0);
+      return <div className="backup" key={p.name}><div><b>{dayMonth(p.from, p.from.getFullYear() !== p.lastDay.getFullYear())} to {dayMonth(p.lastDay, true)}</b><span className="hint">{n.toLocaleString('en-GB')} ads{live ? ' so far, a refresh is running' : ''}. {now ? `On Home until ${dayMonth(p.to)}, still growing` : 'Cleared from Home'}</span></div>
         <button className="btn" disabled={!!busy || PREVIEW} title={PREVIEW ? 'Works on your own site' : undefined} onClick={() => get(p)}><Icon n={busy === p.name ? 'refresh' : 'download'} spin={busy === p.name} />{busy === p.name ? note : 'Download JSON'}</button></div>; })}
     {!list.length && <p className="none">The first backup appears after the first refresh.</p>}</section>;
 }
@@ -248,7 +248,7 @@ function History({ data, backup, setBackup, set, download, fail }: { data: Data 
     {data?.runs.map(r => {
       const on = backup?.id === r.id, when = new Date(r.started).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
       const groups = on ? ROLES.map(x => ({ id: x.id, name: x.name, jobs: backup.jobs.filter(j => j.roles[0] === x.id) })).filter(g => g.jobs.length) : [];
-      return <section key={r.id} className="run"><div className="box"><header><h2>{when}</h2><span className="hint">{r.finished ? `${r.added} new, ${r.closed} closed` : 'Running'}, {r.kind === 'daily' ? 'daily refresh' : 'Refresh button'}{new Date(r.started) < last ? ', cleared from Home' : ''}</span>
+      return <section key={r.id} className="run"><div className="box"><header><h2>{when}</h2><span className="hint">{r.finished ? `${r.added} new, ${r.closed} closed` : `Running, ${data.jobs.filter(j => j.run === r.id).length} ads so far`}, {r.kind === 'daily' ? 'daily refresh' : 'Refresh button'}{new Date(r.started) < last ? ', cleared from Home' : ''}</span>
         {(r.added !== 0) && <button className="btn small" aria-expanded={on} disabled={!!busy} onClick={() => open(r.id)}><Icon n={on ? 'hide' : 'closed'} />{busy === r.id ? 'Loading…' : on ? 'Close' : 'Open ads'}</button>}</header></div>
         {on && <div className="inside">{!PREVIEW && <p><button className="btn" onClick={() => download(backup.jobs, r.started.slice(0, 10))}><Icon n="download" />Download this refresh with full text</button></p>}
           {groups.map(g => <Group key={g.id} g={g} set={set} />)}{!groups.length && <div className="box empty">No ads here.</div>}</div>}
