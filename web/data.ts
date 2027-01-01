@@ -2,7 +2,9 @@ import { body, type Cv } from '../shared/cv';
 import { explain, type Problem } from '../shared/errors';
 import { toAd, withoutCopies, type Job } from '../shared/keywords';
 export type Run = { id: number; kind: string; started: string; finished: string | null; added: number | null; closed: number | null };
-export type Data = { jobs: Job[]; feeds: { source: string; error: string | null }[]; runs: Run[]; adsLeft: number; toSort?: number; noKey: string[] };
+export type Data = { jobs: Job[]; feeds: { source: string; error: string | null }[]; runs: Run[]; adsLeft: number; toSort?: number; noKey: string[];
+  /** Rows read and written in the database, by day (UTC). */ usage?: { day: string; reads: number; writes: number }[]; building?: boolean; /** The database is blocked for today, so this is the last saved copy. */ stale?: boolean };
+type List = { v: string; pages: number[] } | null;
 export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number; agencies?: Agency[] };
 export type Agency = { source: string; listed: boolean; page: number; pages: number; opened: number; total: number };
 
@@ -17,7 +19,7 @@ export type Logged = Problem & { at: string; what: string };
 /** The last 20 problems, kept in this browser. */
 export const problems = (): Logged[] => { try { return JSON.parse(store.get('problems') ?? '[]'); } catch { return []; } };
 function log(p: Problem, path: string) {
-  const what = path.startsWith('/api/mark') ? 'Saving a mark' : path.startsWith('/api/app') ? 'Saving a status' : /refresh|step/.test(path) ? 'Refreshing' : path.startsWith('/api/texts') ? 'Loading ad texts' : path.startsWith('/api/cv') ? 'Working with a CV' : path.startsWith('/api/reread') ? 'Reading ad texts again' : 'Loading the ads';
+  const what = path.startsWith('/api/mark') ? 'Saving a mark' : path.startsWith('/api/app') ? 'Saving a status' : /refresh|step|build/.test(path) ? 'Refreshing' : path.startsWith('/api/texts') ? 'Loading ad texts' : path.startsWith('/api/cv') ? 'Working with a CV' : path.startsWith('/api/reread') ? 'Reading ad texts again' : 'Loading the ads';
   store.set('problems', JSON.stringify([{ ...p, what, at: new Date().toISOString() }, ...problems()].slice(0, 20)));
 }
 
@@ -50,8 +52,27 @@ const file = (f: string) => fetch(f).then(r => r.json() as Promise<any>);
 const own = () => { try { return JSON.parse(store.get('marks') ?? '{}'); } catch { return {}; } };
 let saved: Promise<{ id: string; text: string }[]> | undefined;
 
+/** The ready-made list, which the browser keeps, plus your own marks, which are always fresh. */
+async function ready(list: NonNullable<List>, stale: boolean, seen?: (n: number) => void): Promise<Job[]> {
+  const day = new Date().toISOString().slice(0, 10), all = new Map<string, Job>(); let n = 0;
+  const mine = async (): Promise<any[]> => {
+    if (stale) try { return JSON.parse(store.get('mine') ?? '[]'); } catch { return []; }
+    const out: any[] = [];
+    for (let after: number | null = 0; after !== null;) { const p: { ads: any[]; next: number | null } = await api(`/api/mine?after=${after}`); out.push(...p.ads); after = p.next; }
+    store.set('mine', JSON.stringify(out));
+    return out;
+  };
+  const [own, ...parts] = await Promise.all([mine(), ...list.pages.map((after, i) => api<{ ads: any[] }>(`/api/jobs?v=${list.v}&p=${i}&after=${after}`).then(p => { const l = p.ads.map(toAd); seen?.(n += l.length); return l; }))]);
+  for (const j of parts.flat()) if (!j.closes || j.closes >= day) all.set(j.id, j);
+  for (const r of own) all.set(r.data.id, toAd(r));
+  return [...all.values()];
+}
+
 export async function load(seen?: (n: number) => void): Promise<Data> {
-  if (!PREVIEW) { const [state, jobs] = [await api<Omit<Data, 'jobs'>>('/api/state'), await pages('/api/jobs', seen)]; return { ...state, jobs: withoutCopies(jobs) }; }
+  if (!PREVIEW) {
+    const state = await api<Omit<Data, 'jobs'> & { list?: List }>('/api/state');
+    return { ...state, jobs: withoutCopies(state.list ? await ready(state.list, !!state.stale, seen) : await pages('/api/jobs', seen)) };
+  }
   const [meta, jobs] = await Promise.all([file('meta.json'), file('jobs.json')]), m = own();
   return { ...meta, jobs: jobs.map((j: Job) => (j.id in m ? { ...j, mark: m[j.id] } : j)) };
 }

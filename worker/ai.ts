@@ -1,3 +1,6 @@
+import { ASK } from './ask.ts';
+import { renew } from './cache.ts';
+
 // AI sorting on the free daily allowance of Workers AI (10,000 neurons, about 2,000 ads). Ads wait in the table ai_sort.
 // The model answered 98 of 99 hand-labelled ads right, against 93 for the keyword rules.
 const CRITERIA: Record<string, string> = {
@@ -19,7 +22,7 @@ const CRITERIA: Record<string, string> = {
   hr: 'Human resources, recruiting, payroll, paghe, presenze, amministrazione del personale',
   none: 'None of these, for example a lawyer, technician, seller or factory worker',
 };
-const MODEL = 'clef-flash', ASK = 'v2'; // raise ASK after changing the questions
+const MODEL = 'clef-flash';
 type Answer = { answers: { role: { choice: string; confidence?: number }; entry: { noul: number }; italian: { noul: number } } };
 
 /** Puts ads that were not sorted yet in the queue, finance and accounting first. */
@@ -29,13 +32,12 @@ export const queueAds = (db: D1Database) => db.prepare(`INSERT OR IGNORE INTO ai
 /** Finds waiting ads without reading the whole table. */
 export const WAIT_INDEX = 'CREATE INDEX IF NOT EXISTS ai_wait ON ai_sort(model) WHERE answer IS NULL';
 export const WAITING = `SELECT count(*) n FROM ai_sort WHERE model='${ASK}' AND answer IS NULL AND tries < 3`;
-export const SORTED = `s.model='${ASK}'`;
 /** Sorts the next waiting ads. Returns how many still wait. */
 export async function sortAds(db: D1Database, ai: Ai, most = 5): Promise<{ left: number; error?: string }> {
   const rows = (await db.prepare(`SELECT s.id, json_extract(j.data,'$.title') title, substr(j.full_text,1,3500) t FROM ai_sort s JOIN jobs j ON j.id=s.id
     WHERE s.model='${ASK}' AND s.answer IS NULL AND s.tries < 3 ORDER BY s.rowid LIMIT ?`).bind(most).all<{ id: string; title: string; t: string | null }>()).results;
   if (!rows.length) return { left: 0 };
-  let error = '';
+  let error = '', sorted = 0;
   const done = await Promise.all(rows.map(async r => {
     try {
       const a = (await (ai.run as (m: string, i: unknown) => Promise<Answer>)(`@cf/cloudflare/${MODEL}`, {
@@ -45,7 +47,7 @@ export async function sortAds(db: D1Database, ai: Ai, most = 5): Promise<{ left:
           entry: { type: 'noul', instructions: 'Is this job open to a recent graduate with less than one year of work experience?' },
           italian: { type: 'noul', instructions: 'Does the ad explicitly ask for fluent, excellent or native Italian?' },
         },
-      })).answers, two = (n: number) => Math.round(n * 100) / 100;
+      })).answers; sorted++; const two = (n: number) => Math.round(n * 100) / 100;
       return db.prepare(`UPDATE ai_sort SET answer=?, sure=?, raw=?, error=NULL WHERE id=? AND model='${ASK}'`).bind(a.role.choice, two(a.role.confidence ?? 0), JSON.stringify({ entry: two(a.entry.noul), italian: two(a.italian.noul) }), r.id);
     } catch (e) {
       error = String((e as Error)?.message ?? e).slice(0, 300);
@@ -55,5 +57,6 @@ export async function sortAds(db: D1Database, ai: Ai, most = 5): Promise<{ left:
   }));
   await db.batch(done);
   const left = (await db.prepare(WAITING).first<{ n: number }>())!.n;
+  if (sorted && (!left || error)) await renew(db); // show the new categories
   return { left, ...(error && { error }) };
 }

@@ -2,7 +2,7 @@
 
 Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Gi Group, Michael Page and Hays, plus Jooble and Adzuna. Indeed opens as ready-made searches.
 
-One Cloudflare Worker serves the React site, refreshes once a day and keeps every ad in a D1 database.
+One Cloudflare Worker serves the React site, refreshes once a day and keeps every ad in a D1 database. After each refresh the ads are written to Cloudflare KV, and the page reads them from there.
 
 ## Put it online
 
@@ -67,6 +67,6 @@ CVs: under Profile you upload up to 8 CVs (general, data, finance, accounting, e
 - Hays ads show title and town only, because Hays loads the rest in the browser.
 - Jooble and Adzuna give only the start of each ad. Their copies of ads from the six agencies above are left out, and ads they stop showing count as closed after 14 days.
 - "2+ years", "Strong Italian" and "Junior" are read from the ad's text by simple rules. Check the ad itself before you apply.
-- Use the Workers Paid plan. Reading the agencies' big job lists took 30 to 80 ms of computing time in tests, and the free plan allows 10 ms per call, so refreshes would probably fail there.
+- It runs on Cloudflare's free plan. Visits read ready-made pages from KV (`worker/cache.ts`), not the database. The Refreshes page shows how much of the free daily database limit is used.
 
 Town coordinates: opendatasicilia/comuni-italiani and MatteoHenryChinaski/Comuni-Italiani-2018.

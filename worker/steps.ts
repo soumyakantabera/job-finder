@@ -4,7 +4,8 @@ import { locate, locateTail, near } from './geo.ts';
 import { giContract, readAd, toJob } from './parse.ts';
 import { agencyError } from '../shared/errors.ts';
 import { analyse, VERSION } from '../shared/text.ts';
-import { queueAds, WAIT_INDEX } from './ai.ts';
+import { queueAds } from './ai.ts';
+import { build, renew, setTidied, tidied } from './cache.ts';
 import { API, town, type Keys } from './apis.ts';
 import { SOURCE, UA } from './sources.ts';
 
@@ -18,11 +19,13 @@ const CALLS_PER_STEP = 5;  // for Jooble and Adzuna
 const ONCE_A_DAY = ['michaelpage', 'gigroup']; // slow to read, so a second refresh on the same day skips it. Jooble and Adzuna do the same.
 const UNSEEN_DAYS = 14;    // search engines show only part of their ads, so wait before calling one closed
 const WAIT_MIN = 15;       // after a site fails or says "too many requests"
+const BUILDING = 'Preparing your list';
 const GONE = 'no job data';
 const MAX_FAILS = 3;       // then that agency is left for the next refresh
 
 export type Progress = { running: boolean; did: string; waiting?: boolean; agenciesLeft: number; adsLeft: number; agencies?: Agency[] };
 export type Agency = { source: string; listed: boolean; page: number; pages: number; opened: number; total: number };
+type Env = Keys & { CACHE?: KVNamespace };
 type Feed = { source: string; run: number; cursor: number; found: number; fails: number; error: string | null; wait_until: string | null; day: string | null };
 
 /** Agencies, plus the search engines that have a key. */
@@ -39,18 +42,19 @@ export const start = (db: D1Database, kind: 'daily' | 'manual') =>
   db.prepare(`INSERT INTO runs (kind, started) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM runs WHERE finished IS NULL)`).bind(kind, now()).run();
 
 /** Called by the timer: starts the daily refresh when it is due, and moves any refresh forward. */
-export async function tick(db: D1Database, keys: Keys) {
+export async function tick(db: D1Database, keys: Env) {
   const last = await db.prepare(`SELECT max(started) s FROM runs WHERE kind='daily'`).first<{ s: string | null }>();
   const here = italy(now());
   if (+here.slice(11, 13) >= DAILY_HOUR && (!last?.s || italy(last.s).slice(0, 10) < here.slice(0, 10))) await start(db, 'daily');
+  if (!(await tidied(db)) && !(await db.prepare('SELECT 1 FROM runs WHERE finished IS NULL').first())) await reread(db);
   const p = await step(db, keys);
-  if (!p.running) await reread(db);
   return p;
 }
 
-export async function step(db: D1Database, keys: Keys): Promise<Progress> {
+export async function step(db: D1Database, keys: Env): Promise<Progress> {
   const run = await db.prepare('SELECT id, started FROM runs WHERE finished IS NULL').first<{ id: number; started: string }>();
-  if (!run) return { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 };
+  const idle = { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 };
+  if (!run) return (await build(db, keys.CACHE)) ? { ...idle, running: true, did: BUILDING } : idle;
   // One step at a time, also when the timer and the button meet.
   const mine = later(60_000);
   const lock = await db.prepare('UPDATE busy SET until=? WHERE id=1 AND until<?').bind(mine, now()).run();
@@ -67,7 +71,7 @@ export async function step(db: D1Database, keys: Keys): Promise<Progress> {
     const opened = !source || source in API || SOURCE[source].pages.length > 5 ? await openAds(db, source) : -1;
     if (opened > 0) did = `${did}${did ? ', ' : ''}${opened} ads opened`;
     const l = await left(db, run.id, keys), old = run.started < later(-20 * 36e5);
-    if ((!l.agenciesLeft && !l.adsLeft) || old) { await finish(db, run.id); return { running: false, did: 'Up to date', agenciesLeft: 0, adsLeft: 0 }; }
+    if ((!l.agenciesLeft && !l.adsLeft) || old) { await finish(db, run.id); return { ...idle, running: !!keys.CACHE, did: keys.CACHE ? BUILDING : idle.did }; }
     return { ...l, running: true, did, waiting: !source && opened === 0 };
   } finally {
     await db.prepare(`UPDATE busy SET until='' WHERE id=1 AND until=?`).bind(mine).run();
@@ -97,6 +101,7 @@ async function finish(db: D1Database, run: number) {
     db.prepare(`UPDATE runs SET finished=?2, added=(SELECT count(*) FROM jobs WHERE run=?1 AND data IS NOT NULL),
       closed=(SELECT count(*) FROM jobs WHERE state='closed' AND data IS NOT NULL AND closed_on >= substr(runs.started,1,10)) WHERE id=?1`).bind(run, now()),
   ]);
+  await renew(db);
 }
 
 async function readFeed(db: D1Database, source: string, run: { id: number; started: string }, f?: Feed): Promise<string> {
@@ -242,12 +247,10 @@ export function understand(job: Stored, text: string) {
 }
 /** Processes stored ads again after the text rules changed. Returns how many are left. */
 export async function reread(db: D1Database, most = 20): Promise<number> {
-  // The free plan allows 5 million rows read a day and the timer calls this all day long, so the note in row 2 of "busy" saves looking through every ad.
-  const note = `text ${VERSION}`;
-  if ((await db.prepare('SELECT until FROM busy WHERE id=2').first<{ until: string }>())?.until === note) return 0;
+  if (await tidied(db)) return 0; // the timer calls this all day long, and looking through every ad would use up the free database reads
   const old = `data IS NOT NULL AND COALESCE(json_extract(data,'$.nlp.v'),0) < ${VERSION}`;
   const rows = (await db.prepare(`SELECT id, data, full_text t FROM jobs WHERE ${old} ORDER BY run DESC LIMIT ?`).bind(most).all<{ id: string; data: string; t: string | null }>()).results;
-  if (!rows.length) { await db.batch([db.prepare(WAIT_INDEX), db.prepare('INSERT OR REPLACE INTO busy VALUES (2, ?)').bind(note)]); return 0; }
+  if (!rows.length) { await setTidied(db); await renew(db); return 0; }
   await db.batch(rows.map(r => { const job = JSON.parse(r.data) as Stored; understand(job, r.t ?? '');
     if (job.source === 'jooble' && job.lat === null) { // stored before towns like "Moncalieri (TO)" were understood
       const [place, province] = town(job.place), at = locate([place], province), close = at ? near(at) : {};

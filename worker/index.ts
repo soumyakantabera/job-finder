@@ -1,27 +1,15 @@
-import { CLEAR_DAYS, SOURCES } from '../shared/keywords.ts';
+import { SOURCES } from '../shared/keywords.ts';
 import { enabled, reread, start, step, tick } from './steps.ts';
-import { SORTED, sortAds, WAITING } from './ai.ts';
+import { sortAds, WAITING } from './ai.ts';
+import { adsPage, build, cached, counted, noTable, OWN, RECENT, readPage, saveUsed, setup, type List } from './cache.ts';
 import { BadCv, file, list, remove, save, toText } from './cv.ts';
 import type { Keys } from './apis.ts';
 
-type Env = Keys & { DB: D1Database; AI: Ai; ASSETS: Fetcher; APP_PASSCODE?: string };
+type Env = Keys & { DB: D1Database; CACHE?: KVNamespace; AI: Ai; ASSETS: Fetcher; APP_PASSCODE?: string };
 const STAGES = ['sent', 'interview', 'offer', 'rejected'];
 const MARKS = ['saved', 'applied', 'skipped'];
+const text = (b: string, keep = 'no-store') => new Response(b, { headers: { 'content-type': 'application/json', 'cache-control': keep } });
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { 'cache-control': 'no-store' } });
-
-// The free plan allows very little computing per call. So the database writes the JSON itself, in pages,
-// and the browser does the rest (see toAd and withoutCopies in shared/keywords.ts).
-const PAGE = 250;
-const adsPage = (where: string) => `SELECT '[' || COALESCE(group_concat(x), '') || ']' ads, count(*) n, max(rid) last FROM (
-  SELECT j.rowid rid, json_object('data', json(j.data), 'run', j.run, 'first_seen', j.first_seen, 'posted', j.posted,
-    'closed_on', COALESCE(j.closed_on, CASE WHEN j.closes < ?1 THEN j.closes END), 'mark', m.mark, 'marked_on', substr(m.updated,1,10),
-    'ai', CASE WHEN s.answer IS NOT NULL THEN json_object('role', s.answer, 'sure', s.sure, 'entry', s.raw->>'entry', 'italian', s.raw->>'italian') END,
-    'app', CASE WHEN a.id IS NOT NULL THEN json_object('stage', a.stage, 'note', a.note, 'cv', a.cv, 'changed', substr(a.changed,1,10)) END) x
-  FROM jobs j LEFT JOIN marks m ON m.id=j.id LEFT JOIN apps a ON a.id=j.id LEFT JOIN ai_sort s ON s.id=j.id AND ${SORTED} WHERE j.data IS NOT NULL AND j.rowid > ?2 AND (${where}) ORDER BY j.rowid LIMIT ${PAGE})`;
-async function sendAds(q: D1PreparedStatement) {
-  const r = (await q.first<{ ads: string; n: number; last: number | null }>())!;
-  return new Response(`{"ads":${r.ads},"next":${r.n === PAGE ? r.last : null}}`, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-}
 
 async function allowed(req: Request, env: Env) {
   const sent = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '', e = new TextEncoder();
@@ -30,15 +18,17 @@ async function allowed(req: Request, env: Env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, real, ctx) {
+    const used = { reads: 0, writes: 0 }, env = { ...real, DB: counted(real.DB, used) };
     try { return await answer(req, env); } catch (e) {
       if (e instanceof BadCv) { console.error(e.code, e.detail); return json({ error: 'CV not read', code: e.code, detail: e.detail.slice(0, 200) }, 400); }
       const m = String((e as Error)?.message ?? e), db = /D1_|SQLITE/i.test(m);
       console.error(new URL(req.url).pathname, m);
       return json({ error: 'The server failed', code: db ? (/limit|exceeded|quota/i.test(m) ? 'DB_LIMIT' : 'DB') : '1101' }, 500);
-    }
+    } finally { ctx.waitUntil(saveUsed(real.DB, used)); }
   },
-  async scheduled(_c, env) { const p = await tick(env.DB, env); console.log(JSON.stringify(p)); if (!p.running) console.log(JSON.stringify(await sortAds(env.DB, env.AI, 10))); },
+  async scheduled(_c, real) { const used = { reads: 0, writes: 0 }, env = { ...real, DB: counted(real.DB, used) };
+    try { const p = await tick(env.DB, env); console.log(JSON.stringify(p)); if (!p.running) console.log(JSON.stringify(await sortAds(env.DB, env.AI, 10))); } finally { await saveUsed(real.DB, used); } },
 } satisfies ExportedHandler<Env>;
 
 async function answer(req: Request, env: Env): Promise<Response> {
@@ -47,22 +37,16 @@ async function answer(req: Request, env: Env): Promise<Response> {
     if (!env.APP_PASSCODE) return json({ error: 'No passcode is set', code: 'NO_PASSCODE' }, 503);
     if (!(await allowed(req, env))) return json({ error: 'Wrong passcode' }, 401);
 
-    const today = new Date().toISOString().slice(0, 10), after = Number(searchParams.get('after')) || 0;
+    const after = Number(searchParams.get('after')) || 0;
     if (pathname === '/api/jobs' && req.method === 'GET') {
       // Nothing is ever deleted. This list holds what the tabs need: marked ads and recent open ads.
-      const days = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
-      return sendAds(env.DB.prepare(adsPage('m.mark IS NOT NULL OR (j.closed_on IS NULL AND (j.closes IS NULL OR j.closes >= ?1) AND j.first_seen >= ?3)')).bind(today, after, days(CLEAR_DAYS + 4)));
+      const ready = await cached(env.CACHE, searchParams.get('v') ?? '', Number(searchParams.get('p')) || 0);
+      return ready ? text(ready, 'private, max-age=864000, immutable') : text(await readPage(env.DB, adsPage(RECENT), after));
     }
+    if (pathname === '/api/mine' && req.method === 'GET') return text(await readPage(env.DB, OWN, after));
     if (pathname === '/api/run' && req.method === 'GET') // everything one refresh found, also closed and cleared ads
-      return sendAds(env.DB.prepare(adsPage('j.run = ?3')).bind(today, after, Number(searchParams.get('id')) || 0));
-    if (pathname === '/api/state' && req.method === 'GET') {
-      const [feeds, runs, queue, sorting] = await env.DB.batch<any>([
-        env.DB.prepare('SELECT source, error FROM feeds'), env.DB.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 400'), env.DB.prepare(`SELECT count(*) n FROM jobs WHERE state='queued'`),
-        env.DB.prepare(WAITING),
-      ]);
-      const on = enabled(env);
-      return json({ feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n, toSort: sorting.results[0].n, noKey: Object.keys(SOURCES).filter(s => !on.includes(s)) });
-    }
+      return text(await readPage(env.DB, adsPage('j.run = ?3'), after, Number(searchParams.get('id')) || 0));
+    if (pathname === '/api/state' && req.method === 'GET') return state(env);
     if (pathname === '/api/texts' && req.method === 'POST') {
       const ids = (await req.json<{ ids?: unknown }>().catch(() => null))?.ids;
       if (!Array.isArray(ids) || ids.length > 100) return json({ error: 'Send up to 100 ids' }, 400);
@@ -93,5 +77,32 @@ async function answer(req: Request, env: Env): Promise<Response> {
     if (pathname === '/api/cv/delete' && req.method === 'POST') { await remove(env.DB, String((await req.json<any>().catch(() => null))?.slot ?? '')); return json({ ok: true }); }
     if (pathname === '/api/sort' && req.method === 'POST') return json(await sortAds(env.DB, env.AI, 8));
     if (pathname === '/api/step' && req.method === 'POST') return json(await step(env.DB, env));
+    if (pathname === '/api/build' && req.method === 'POST') return json({ more: await build(env.DB, env.CACHE) });
     return json({ error: 'Not found' }, 404);
+}
+
+/** Where everything stands. The last answer is kept in KV, so your ads still show when the database is blocked for the day. */
+async function state(env: Env): Promise<Response> {
+  const on = enabled(env), noKey = Object.keys(SOURCES).filter(s => !on.includes(s));
+  const ask = async () => {
+    const [feeds, runs, queue, sorting, kept, usage] = await env.DB.batch<any>([
+      env.DB.prepare('SELECT source, error FROM feeds'), env.DB.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 400'), env.DB.prepare(`SELECT count(*) n FROM jobs WHERE state='queued'`),
+      env.DB.prepare(WAITING), env.DB.prepare(`SELECT key, value FROM kept WHERE key IN ('list','build')`), env.DB.prepare('SELECT * FROM usage ORDER BY day DESC LIMIT 7'),
+    ]);
+    const list = kept.results.find((x: any) => x.key === 'list')?.value;
+    return { feeds: feeds.results, runs: runs.results, adsLeft: queue.results[0].n, toSort: sorting.results[0].n, noKey, usage: usage.results,
+      list: env.CACHE && list ? (JSON.parse(list) as List) : null, building: !!env.CACHE && kept.results.some((x: any) => x.key === 'build') };
+  };
+  try {
+    const s = await ask().catch(async e => { if (!noTable(e)) throw e; await setup(env.DB); return ask(); });
+    try { // once for each new list
+      if (env.CACHE && s.list && (await env.CACHE.get('state-of')) !== s.list.v) { await env.CACHE.put('state', JSON.stringify(s)); await env.CACHE.put('state-of', s.list.v); }
+    } catch (e) { console.error('state not kept:', String(e)); }
+    return json(s);
+  } catch (e) {
+    const last = await env.CACHE?.get('state');
+    if (!last) throw e;
+    console.error('/api/state from the cache:', String((e as Error)?.message ?? e));
+    return json({ ...JSON.parse(last), noKey, toSort: 0, building: false, stale: true });
+  }
 }

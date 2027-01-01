@@ -114,7 +114,7 @@ function App() {
   const [searches, setSearches] = kept<Search[]>('searches', []);
   const info = useMemo(() => { const seen = new WeakMap<Job, Advice>(); return { read, fail: (e: unknown) => setErr(asProblem(e, 'Not downloaded')), of: (j: Job) => { let a = seen.get(j); if (!a) seen.set(j, a = advise(j, read)); return a; } }; }, [read]);
   const reloadCvs = useCallback(() => loadCvs().then(setCvs), []);
-  const loop = useRef(false), [undo, setUndo] = useState<{ id: string; title: string; was: string | null; now: string | null } | null>(null);
+  const loop = useRef(false), next = useRef<(() => Promise<Progress>) | null>(null), [undo, setUndo] = useState<{ id: string; title: string; was: string | null; now: string | null } | null>(null);
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(t); }, [undo]);
 
   useEffect(() => { if (result === null) return; const t = setTimeout(() => setResult(null), 10_000); return () => clearTimeout(t); }, [result]);
@@ -124,28 +124,28 @@ function App() {
     catch (e) { if (e instanceof WrongPasscode) { setGate(true); if (store.get('passcode')) setErr('That passcode is not right.'); } else setErr(asProblem(e)); }
   }, []);
   // Moves the refresh forward while the page is open. If it is closed, the timer finishes the work.
-  const run = useCallback(async (first: () => Promise<Progress>) => {
-    if (loop.current) return;
+  const run = useCallback(async (first: () => Promise<Progress>, quiet = false) => { // quiet: only the list is renewed, no refresh
+    if (loop.current) { if (!quiet) next.current = first; return; } // a click while the list is renewed waits for it
     loop.current = true;
     let failed: string | Problem = '';
     try {
-      for (let p = await first(), i = 0; ; p = await nextStep()) {
+      for (let p = await first(); ; p = await nextStep()) {
         if (!p.running) break;
-        setProg(p); 
-        if (++i % 12 === 0) await reload(); // each reload reads the whole list, and the database has a daily limit
+        if (!quiet) setProg(p);
         if (p.waiting) await new Promise(r => setTimeout(r, 20_000));
       }
     } catch (e) { failed = asProblem(e); }
-    const d = await reload(); loop.current = false; setProg(null); if (!failed && d) setResult(d.runs[0]?.added ?? 0);
+    const d = await reload(); loop.current = false; setProg(null); if (!failed && d && !quiet) setResult(d.runs[0]?.added ?? 0);
+    const f = next.current; next.current = null; if (f && !failed) { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(f); }
     if (failed) setErr(typeof failed === 'string' ? failed : { ...failed, fix: `${failed.fix} The refresh goes on by itself every 5 minutes.` });
   }, [reload]);
-  useEffect(() => { if (!PREVIEW && !store.get('passcode')) return; reload().then(d => { if (d && !PREVIEW && d.runs[0] && !d.runs[0].finished) run(nextStep); }); }, [reload, run]);
+  useEffect(() => { if (!PREVIEW && !store.get('passcode')) return; reload().then(d => { if (d && !PREVIEW && !d.stale && (d.building || (d.runs[0] && !d.runs[0].finished))) run(nextStep, !!d.runs[0]?.finished); }); }, [reload, run]);
   const open = !!data && !gate;
-  useEffect(() => { if (open) reloadCvs().catch(e => setErr(asProblem(e, 'CVs not loaded'))); }, [open, reloadCvs]);
+  useEffect(() => { if (open && !data?.stale) reloadCvs().catch(e => setErr(asProblem(e, 'CVs not loaded'))); }, [open, data?.stale, reloadCvs]);
   // After the text rules change, stored ads are processed again in small groups.
   const tidying = useRef(false);
   useEffect(() => {
-    if (PREVIEW || prog || tidying.current || !data?.jobs.some(j => (j.nlp?.v ?? 0) < VERSION)) return;
+    if (PREVIEW || prog || data?.stale || tidying.current || !data?.jobs.some(j => (j.nlp?.v ?? 0) < VERSION)) return;
     tidying.current = true;
     (async () => { try { for (let i = 0; i < 200 && (await reread()).left > 0; i++); await reload(); } catch { /* the timer finishes it */ } })();
   }, [data, prog, reload]);
@@ -154,8 +154,8 @@ function App() {
   useEffect(() => { // ads waiting for the AI
     if (PREVIEW || prog || sorting.current || !data?.toSort) return;
     sorting.current = true;
-    (async () => { let paused = false; try { setSortLeft(data.toSort!); for (let i = 1; i < 600; i++) { const r = await sortNext(); setSortLeft(r.error ? 0 : r.left); if (r.error) { paused = true; break; } if (!r.left) break; if (i % 40 === 0) await reload(); } } catch { paused = true; /* the timer finishes it */ } setSortLeft(0); sorting.current = paused; await reload(); })();
-  }, [data, prog]);
+    (async () => { let paused = false; try { setSortLeft(data.toSort!); for (let i = 1; i < 600; i++) { const r = await sortNext(); setSortLeft(r.error ? 0 : r.left); if (r.error) { paused = true; break; } if (!r.left) break; } } catch { paused = true; /* the timer finishes it */ } setSortLeft(0); sorting.current = paused; await run(nextStep, true); })();
+  }, [data, prog, run]);
 
   // The same job of one employer in several towns is one row. Saving, skipping or applying to one settles the others.
   const handled = useMemo(() => new Set((data?.jobs ?? []).filter(j => j.mark).map(sameKey).filter(k => k.includes('|'))), [data]);
@@ -273,11 +273,12 @@ function App() {
     <div className="top"><div>
       <h1>JobFinder by Soumyakanta Bera</h1>
       <span className="status" role="status">{PREVIEW ? `Preview with real ads, read ${last ? time(last.finished!) : ''}` : prog ? '' : sortLeft > 0 ? `AI is sorting the ads, ${sortLeft.toLocaleString('en-GB')} left` : last ? `Last refresh ${time(last.finished!)}` : data ? 'Not refreshed yet' : err ? 'Not loaded' : 'Loading…'}</span>
-      <button className="btn go" disabled={PREVIEW || !!prog || !data} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
+      <button className="btn go" disabled={PREVIEW || !!prog || !data || data.stale} title={PREVIEW ? 'Works after you put the site online' : undefined} onClick={() => { setProg({ running: true, did: '', agenciesLeft: 6, adsLeft: 0 }); run(refreshNow); }}><Icon n="refresh" spin={!!prog} />{prog ? 'Refreshing…' : 'Refresh'}</button>
     </div>
       <div className="tabs" role="tablist">{TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon n={TAB_ICON[id]} />{name}{data && inTab[id] && <span className="n">{count(id)}</span>}</button>)}</div>
     </div>
     {prog && <Refreshing p={prog} />}
+    {data?.stale && <div className="stale" role="status"><div><Icon n="history" /><span><b>Showing your last saved list.</b> Today’s free database limit is reached. Saving, applying and refreshing work again at {resetAt()}.</span></div></div>}
     <div className={mine || tab === 'today' || tab === 'history' || tab === 'profile' ? 'page wide' : 'page'}>
       {!mine && tab !== 'today' && tab !== 'history' && tab !== 'profile' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters{picked.length > 0 && <span className="n">{picked.length}</span>}</summary>
         <p className="tip">Nothing ticked shows everything. Tick to see only those ads.</p>
@@ -361,6 +362,17 @@ function Backups({ data, download, fail }: { data: Data; download(l: Job[], name
 }
 
 type Backup = { id: number; jobs: Job[] } | null;
+/** The free database limits start again at midnight UTC. */
+const resetAt = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit' }); };
+function Usage({ list }: { list: NonNullable<Data['usage']> }) {
+  const day = new Date().toISOString().slice(0, 10), now = list.find(u => u.day === day) ?? { day, reads: 0, writes: 0 };
+  const share = (n: number, of: number) => 100 * n / of, pct = Math.max(share(now.reads, 5e6), share(now.writes, 1e5)), say = (p: number) => (p > 0 && p < 1 ? 'under 1' : String(Math.round(p))), high = pct >= 70;
+  const rows: [string, number, number][] = [['Read', now.reads, 5e6], ['Written', now.writes, 1e5]];
+  return <section className="box usage"><header className="wrap"><h2>Free database use today</h2><span className="hint">starts again at {resetAt()}</span></header>
+    {high && <p className="note err"><b>{say(pct)}% of today’s free limit is used.</b> Avoid more refreshes until {resetAt()}. Your ads stay visible either way.</p>}
+    {rows.map(([name, n, of]) => <div key={name} className="use"><b>{name}</b><div className="track" role="progressbar" aria-label={`${name} today`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share(n, of))}><i className={share(n, of) >= 70 ? 'high' : ''} style={{ width: `${Math.min(100, Math.max(1, share(n, of)))}%` }} /></div><span className="hint">{n.toLocaleString('en-GB')} of {of.toLocaleString('en-GB')} rows, {say(share(n, of))}%</span></div>)}
+    {list.length > 1 && <details><summary>Last days</summary>{list.filter(u => u.day !== day).map(u => <p key={u.day} className="hint">{new Date(u.day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' })}: {u.reads.toLocaleString('en-GB')} read ({say(share(u.reads, 5e6))}%), {u.writes.toLocaleString('en-GB')} written ({say(share(u.writes, 1e5))}%)</p>)}</details>}</section>;
+}
 function History({ data, backup, setBackup, set, download, fail }: { data: Data | null; backup: Backup; setBackup(b: Backup): void; set(id: string, m: string | null): void; download(l: Job[], name: string, about?: object, step?: (n: number) => void): Promise<void>; fail(m: string | Problem): void }) {
   const [busy, setBusy] = useState(0), bad = data?.feeds.filter(f => f.error) ?? [], last = clearing().last;
   const open = (id: number) => { if (backup?.id === id) return setBackup(null); setBusy(id); runAds(id).then(jobs => setBackup({ id, jobs }), e => fail(asProblem(e, 'Backup not loaded'))).finally(() => setBusy(0)); };
@@ -368,6 +380,7 @@ function History({ data, backup, setBackup, set, download, fail }: { data: Data 
     <p className="note">The site refreshes once a day, from 6:00 Italian time. Your job lists empty every {CLEAR_DAYS / 7} weeks, next on {dayMonth(clearing().next)}. Nothing is deleted: every ad stays here.</p>
     {bad.map(f => <p key={f.source} className="note err"><b>{SOURCES[f.source]} ({f.error}):</b> {agencyReason(f.error!)}. Its ads may be out of date. The site tries again at the next refresh.</p>)}
     {data?.noKey.map(s => <p key={s} className="note">{SOURCES[s]} is off because it has no key yet. The README shows how to add one.</p>)}
+    {data?.usage && <Usage list={data.usage} />}
     {data && <Backups data={data} download={download} fail={fail} />}
     <h2 className="sub">Refresh by refresh</h2>
     {data?.runs.map(r => {
