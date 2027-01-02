@@ -32,12 +32,12 @@ const TYPE: Record<string, string> = { 'full-time': 'Full time', 'part-time': 'P
 const type = (...v: unknown[]) => { const t = v.map(x => String(x ?? '').trim()).filter(Boolean).map(x => TYPE[x.toLowerCase()] ?? x); return (t.length > 1 ? t.filter(x => x !== 'Full time') : t).join(', '); };
 
 // Jooble: 100 requests a day for each key. 18 searches in 5 cities = 90. They reach 80 km, so they also cover the other cities,
-// except Parma and Alessandria, which get the 5 and 4 main searches = 99.
+// except Treviso, Parma and Alessandria, which get the 4, 3 and 2 main searches = 99.
 const J_WORDS = ['contabile', 'impiegato amministrativo contabile', 'junior accountant', 'ciclo passivo', 'controllo di gestione', 'controller', 'financial analyst', 'tesoreria', 'credit specialist', 'ufficio crediti',
   'risk compliance', 'junior auditor', 'back office bancario', 'filiale bancaria', 'back office assicurativo', 'corporate finance', 'data analyst', 'business analyst'];
 
 const J_PLAN: [string, string][] = [...['Milano', 'Bergamo', 'Torino', 'Verona', 'Bologna'].flatMap(c => J_WORDS.map(w => [w, c] as [string, string])),
-  ...([['Parma', 5], ['Alessandria', 4]] as [string, number][]).flatMap(([c, n]) => J_WORDS.slice(0, n).map(w => [w, c] as [string, string]))];
+  ...([['Treviso', 4], ['Parma', 3], ['Alessandria', 2]] as [string, number][]).flatMap(([c, n]) => J_WORDS.slice(0, n).map(w => [w, c] as [string, string]))];
 
 export const API: Record<string, Api> = {
   jooble: {

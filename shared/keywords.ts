@@ -92,6 +92,7 @@ export const CITIES = [
   { id: 'bologna', name: 'Bologna', it: 'Bologna', lat: 44.4949, lon: 11.3426 },
   { id: 'parma', name: 'Parma', it: 'Parma', lat: 44.801, lon: 10.328 },
   { id: 'modena', name: 'Modena', it: 'Modena', lat: 44.646, lon: 10.926 },
+  { id: 'treviso', name: 'Treviso', it: 'Treviso', lat: 45.668, lon: 12.245 },
   { id: 'brescia', name: 'Brescia', it: 'Brescia', lat: 45.54, lon: 10.219 },
   { id: 'como', name: 'Como', it: 'Como', lat: 45.81, lon: 9.085 },
   { id: 'varese', name: 'Varese', it: 'Varese', lat: 45.817, lon: 8.823 },
