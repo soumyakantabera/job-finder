@@ -17,7 +17,7 @@ test('50 km circles', () => {
   const n = (t: string, p?: string) => Object.keys(near(locate([t], p)!)).sort();
   assert.deepEqual(n('SEGRATE', 'Milano').includes('milano'), true);
   assert.deepEqual(n('Bergamo'), ['bergamo', 'brescia', 'como', 'milano']);
-  assert.deepEqual(n('Modena').slice(0, 2), ['bologna', 'modena']); assert.ok(n('Parma').includes('parma')); assert.deepEqual(n('Piacenza'), ['pavia']); assert.deepEqual(n('Padova'), ['treviso']); assert.deepEqual(n('Udine'), []);
+  assert.deepEqual(n('Modena').slice(0, 2), ['bologna', 'modena']); assert.ok(n('Parma').includes('parma')); assert.deepEqual(n('Piacenza'), ['cremona', 'pavia']); assert.deepEqual(n('Padova'), ['treviso']); assert.deepEqual(n('Udine'), []);
   assert.deepEqual(n('Roma'), []); assert.deepEqual(n('Napoli'), []);
   assert.deepEqual(n('Torino e provincia'), ['torino']);
   assert.equal(locateTail('contabile-senior-sesto-san-giovanni')!.place, 'Sesto San Giovanni');
