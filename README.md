@@ -1,6 +1,6 @@
 # JobFinder by Soumyakanta Bera
 
-Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Gi Group, LHH, Umana, AxL, Michael Page and Hays, plus Jooble and Adzuna. Indeed opens as ready-made searches.
+Junior finance, accounting and data ads within 50 km of Milan, Bergamo, Torino, Verona and Bologna, from Adecco, Randstad, Manpower, Synergie, Gi Group, LHH, Umana, AxL, Michael Page and Hays, plus Jooble. Indeed opens as ready-made searches.
 
 One Cloudflare Worker serves the React site, refreshes once a day and keeps every ad in a D1 database. After each refresh the ads are written to Cloudflare KV, and the page reads them from there.
 
@@ -17,20 +17,17 @@ npx wrangler secret put APP_PASSCODE      # choose a long passcode, it protects 
 
 Open the address, enter the passcode and press **Refresh**. The first refresh opens over 1,000 ads, so leave the page open for about half an hour. If you close it, the timer finishes the work in a few hours. Later refreshes only open ads that are new.
 
-### Jooble and Adzuna
+### Jooble
 
-Both are free but need your own key. Without a key the source is simply off.
+It is free but needs your own key. Without a key it is simply off.
 
-1. Jooble: ask for a key at https://it.jooble.org/api/about. It must be the Italian site, because each key works for one country.
-2. Adzuna: register at https://developer.adzuna.com and copy the app ID and app key.
+Ask for a key at https://it.jooble.org/api/about. It must be the Italian site, because each key works for one country.
 
 ```sh
 npx wrangler secret put JOOBLE_KEY
-npx wrangler secret put ADZUNA_APP_ID
-npx wrangler secret put ADZUNA_APP_KEY
 ```
 
-They are read once a day, also when you press Refresh more often: 90 of Jooble's 100 daily requests, and about 900 of Adzuna's 1,000 monthly ones.
+It is read once a day, also when you press Refresh more often, with 90 of the 100 daily requests.
 
 The database `job-finder` already exists in your account.
 
@@ -65,7 +62,7 @@ CVs: under Profile you upload up to 8 CVs (general, data, finance, accounting, e
 ## Limits
 
 - Hays ads show title and town only, because Hays loads the rest in the browser.
-- Jooble and Adzuna give only the start of each ad. Their copies of ads from the six agencies above are left out, and ads they stop showing count as closed after 14 days.
+- Jooble gives only the start of each ad. Its copies of ads from the agencies above are left out, and ads it stops showing count as closed after 14 days.
 - "2+ years", "Strong Italian" and "Junior" are read from the ad's text by simple rules. Check the ad itself before you apply.
 - It runs on Cloudflare's free plan. Visits read ready-made pages from KV (`worker/cache.ts`), not the database. The Refreshes page shows how much of the free daily database limit is used.
 

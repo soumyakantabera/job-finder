@@ -55,7 +55,7 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
       </div>
       <div className="meta">
         <b>{j.place || 'Place not clear'}</b>{city && c[1] > 0 && !j.place.startsWith(city.it) && <span>{j.approx ? 'about ' : ''}{c[1]} km from {city.name}</span>}
-        {j.pay && <b>{j.pay}</b>}{j.company && <b>{j.company}</b>}{j.source === 'adzuna' ? <a className="adzuna" href="https://www.adzuna.it" target="_blank" rel="noopener noreferrer">Jobs by Adzuna</a> : <span>{SOURCES[j.source]}</span>}{j.contract && !(isInternship(j) && j.contract === 'Internship') && <span>{j.contract}</span>}
+        {j.pay && <b>{j.pay}</b>}{j.company && <b>{j.company}</b>}<span>{SOURCES[j.source]}</span>{j.contract && !(isInternship(j) && j.contract === 'Internship') && <span>{j.contract}</span>}
         {j.posted && <span>posted {day(j.posted)}</span>}
         {mine && j.markedOn && <b>applied {day(j.markedOn)}{j.app?.cv && ` with ${slotName(j.app.cv)}`}</b>}{also.length > 0 && <span>also in {[...new Set(also.map(x => x.place))].filter(x => x !== j.place).slice(0, 4).join(', ') || 'a second ad'}</span>}
         {j.closedOn ? <span>closed {day(j.closedOn)}</span> : j.closes && <span className={j.closes <= inDays(3) ? 'soon' : ''}>closes {day(j.closes)}</span>}

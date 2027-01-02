@@ -53,21 +53,17 @@ test('tidy titles and contracts', () => {
 
 import { API } from '../worker/apis.ts';
 import { withoutCopies } from '../shared/keywords.ts';
-test('Jooble and Adzuna answers', () => {
+test('Jooble answers', () => {
   const j = (o: object) => ({ title: 'Contabile <b>junior</b>', location: 'Monza, MB', snippet: 'Cerchiamo&nbsp;un contabile...', salary: '25k - 28k €', source: 'x.it', type: 'Tempo pieno', link: 'https://it.jooble.org/jdp/1', company: 'Studio Rossi', updated: '2026-12-30T12:55:35.3870000', ...o });
   const body = JSON.stringify({ totalCount: 4, jobs: [j({}), j({ company: 'Adecco Italia S.p.A.' }), j({ location: 'Roma' }), j({ title: 'Saldatore' })] }).replace('"title"', '"id":-8841171645884594933,"title"');
   const [a, ...rest] = API.jooble.read(body);
   assert.equal(rest.length, 0);
   assert.deepEqual([a.job.id, a.job.title, a.job.pay, a.job.posted, a.job.contract, 'milano' in a.job.near], ['jooble:-8841171645884594933', 'Contabile junior', '€25,000–28,000 a year', '2026-12-30', 'Full time', true]);
-  const z = (o: object) => ({ id: '5', title: 'Financial Analyst', created: '2026-12-31T10:00:00Z', redirect_url: 'https://www.adzuna.it/land/ad/5', description: 'x', salary_min: 30000, salary_max: 35000, salary_is_predicted: '0', latitude: 45.07, longitude: 7.68, contract_type: 'permanent', contract_time: 'full_time', location: { area: ['Italia', 'Piemonte', 'Torino', 'Torino'] }, company: { display_name: 'Acme' }, ...o });
-  const r = API.adzuna.read(JSON.stringify({ results: [z({}), z({ id: '6', salary_is_predicted: '1' })] }));
-  assert.deepEqual(r.map(x => [x.job.id, x.job.pay, x.job.contract, x.job.place]), [['adzuna:5', '€30,000–35,000 a year', 'Permanent', 'Torino'], ['adzuna:6', '', 'Permanent', 'Torino']]);
-  assert.throws(() => API.adzuna.read('{}'));
 });
-test('search engine limits', () => { assert.ok(API.jooble.count <= 100); assert.ok(API.adzuna.count * 31 <= 1000); });
+test('search engine limits', () => { assert.ok(API.jooble.count <= 100); });
 test('copies show once, marked copy wins, agencies untouched', () => {
   const b = { title: 'Contabile', company: 'Rossi Srl', place: 'Milano', closedOn: null, posted: null };
-  assert.deepEqual(withoutCopies([{ ...b, id: '1', source: 'jooble', mark: null }, { ...b, id: '2', source: 'adzuna', mark: 'saved' }, { ...b, id: '3', source: 'adecco', mark: null }, { ...b, id: '4', source: 'adecco', mark: null }]).map(x => x.id), ['2', '3', '4']);
+  assert.deepEqual(withoutCopies([{ ...b, id: '1', source: 'jooble', mark: null }, { ...b, id: '2', source: 'jooble', mark: 'saved' }, { ...b, id: '3', source: 'adecco', mark: null }, { ...b, id: '4', source: 'adecco', mark: null }]).map(x => x.id), ['2', '3', '4']);
 });
 
 import { clearing, isInternship } from '../shared/keywords.ts';

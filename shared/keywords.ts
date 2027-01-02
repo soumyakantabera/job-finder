@@ -94,7 +94,7 @@ export const CITIES = [
 
 export const SOURCES: Record<string, string> = {
   adecco: 'Adecco', randstad: 'Randstad', manpower: 'Manpower',
-  synergie: 'Synergie', gigroup: 'Gi Group', lhh: 'LHH', umana: 'Umana', axl: 'AxL', michaelpage: 'Michael Page', hays: 'Hays', jooble: 'Jooble', adzuna: 'Adzuna',
+  synergie: 'Synergie', gigroup: 'Gi Group', lhh: 'LHH', umana: 'Umana', axl: 'AxL', michaelpage: 'Michael Page', hays: 'Hays', jooble: 'Jooble',
 };
 
 export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn' | 'run'>;
@@ -116,7 +116,7 @@ export type Job = {
  *  The copy you marked wins, then an open one, then the newest. */
 export function withoutCopies<T extends Pick<Job, 'id' | 'source' | 'title' | 'company' | 'place' | 'mark' | 'closedOn' | 'posted' | 'nlp'>>(jobs: T[]): T[] {
   const small = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}|]+/gu, '');
-  const key = (j: T) => j.source === 'jooble' || j.source === 'adzuna' ? small(`${j.title}|${j.company}|${j.place}`) : j.nlp?.copy ? `${j.source}|${small(j.place)}|${j.nlp.copy}` : j.id;
+  const key = (j: T) => j.source === 'jooble' ? small(`${j.title}|${j.company}|${j.place}`) : j.nlp?.copy ? `${j.source}|${small(j.place)}|${j.nlp.copy}` : j.id;
   const better = (a: T, b: T) => (+!!a.mark - +!!b.mark || +!a.closedOn - +!b.closedOn || (a.posted ?? '').localeCompare(b.posted ?? '')) > 0;
   const best = new Map<string, T>();
   for (const j of jobs) { const k = key(j), old = best.get(k); if (!old || better(j, old)) best.set(k, j); }
