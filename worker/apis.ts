@@ -1,5 +1,4 @@
 import type { Stored } from '../shared/keywords.ts';
-import { CITIES } from '../shared/keywords.ts';
 import { flags, matchRoles, norm } from './match.ts';
 import { locate, near } from './geo.ts';
 import { date, lines, pay, plain, tidy } from './parse.ts';
@@ -32,16 +31,20 @@ const TYPE: Record<string, string> = { 'full-time': 'Full time', 'part-time': 'P
   'tempo pieno': 'Full time', 'tempo indeterminato': 'Permanent', 'tempo determinato': 'Fixed term', stage: 'Internship', apprendistato: 'Apprenticeship' };
 const type = (...v: unknown[]) => { const t = v.map(x => String(x ?? '').trim()).filter(Boolean).map(x => TYPE[x.toLowerCase()] ?? x); return (t.length > 1 ? t.filter(x => x !== 'Full time') : t).join(', '); };
 
-// Jooble: 100 requests a day for each key. 18 searches in 5 cities = 90.
+// Jooble: 100 requests a day for each key. 18 searches in 5 cities = 90. They reach 80 km, so they also cover the other cities,
+// except Treviso, Parma and Alessandria, which get the 4, 3 and 2 main searches = 99.
 const J_WORDS = ['contabile', 'impiegato amministrativo contabile', 'junior accountant', 'ciclo passivo', 'controllo di gestione', 'controller', 'financial analyst', 'tesoreria', 'credit specialist', 'ufficio crediti',
   'risk compliance', 'junior auditor', 'back office bancario', 'filiale bancaria', 'back office assicurativo', 'corporate finance', 'data analyst', 'business analyst'];
 
+const J_PLAN: [string, string][] = [...['Milano', 'Bergamo', 'Torino', 'Verona', 'Bologna'].flatMap(c => J_WORDS.map(w => [w, c] as [string, string])),
+  ...([['Treviso', 4], ['Parma', 3], ['Alessandria', 2]] as [string, number][]).flatMap(([c, n]) => J_WORDS.slice(0, n).map(w => [w, c] as [string, string]))];
+
 export const API: Record<string, Api> = {
   jooble: {
-    ready: k => !!k.JOOBLE_KEY, count: J_WORDS.length * CITIES.length,
+    ready: k => !!k.JOOBLE_KEY, count: J_PLAN.length,
     // Jooble offers 40 or 80 km. Ask for 80, then keep what is inside 50.
     request: (i, k) => new Request(`https://it.jooble.org/api/${encodeURIComponent(k.JOOBLE_KEY!)}`, { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ keywords: J_WORDS[i % J_WORDS.length], location: CITIES[Math.floor(i / J_WORDS.length)].it, radius: '80', page: '1', ResultOnPage: 50, companysearch: 'false' }) }),
+      body: JSON.stringify({ keywords: J_PLAN[i][0], location: J_PLAN[i][1], radius: '80', page: '1', ResultOnPage: 50, companysearch: 'false' }) }),
     read: body => {
       // Ids are longer than JavaScript numbers allow, so keep them as text.
       const d = JSON.parse(body.replace(/"id"\s*:\s*(-?\d+)/g, '"id":"$1"')) as { jobs?: any[] };
