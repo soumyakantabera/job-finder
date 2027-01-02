@@ -31,7 +31,7 @@ const TYPE: Record<string, string> = { 'full-time': 'Full time', 'part-time': 'P
   'tempo pieno': 'Full time', 'tempo indeterminato': 'Permanent', 'tempo determinato': 'Fixed term', stage: 'Internship', apprendistato: 'Apprenticeship' };
 const type = (...v: unknown[]) => { const t = v.map(x => String(x ?? '').trim()).filter(Boolean).map(x => TYPE[x.toLowerCase()] ?? x); return (t.length > 1 ? t.filter(x => x !== 'Full time') : t).join(', '); };
 
-// Jooble: 100 requests a day for each key. 18 searches in 5 cities = 90. They reach 80 km, so they also cover the other cities,
+// Jooble: 100 requests a day for each key. 18 searches in 5 cities = 90. They reach 80 km, so they also cover the other cities (Trento from Verona),
 // except Treviso, Cremona (80 km also reach Parma) and Alessandria, which get the 4, 3 and 2 main searches = 99.
 const J_WORDS = ['contabile', 'impiegato amministrativo contabile', 'junior accountant', 'ciclo passivo', 'controllo di gestione', 'controller', 'financial analyst', 'tesoreria', 'credit specialist', 'ufficio crediti',
   'risk compliance', 'junior auditor', 'back office bancario', 'filiale bancaria', 'back office assicurativo', 'corporate finance', 'data analyst', 'business analyst'];

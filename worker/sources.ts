@@ -32,7 +32,7 @@ const MANPOWER: [string, number][] = [['contabilita', 3], ['amministrazione', 5]
 const GI: [string, number][] = [['contabilita', 4], ['back-office-amministrazione', 5], ['banking-middle-office', 1], ['business-analyst', 1], ['consulenza-strategica', 1], ['insurance-back-office', 1],
   ['impiegatizio-generalista', 1], ['legal', 1], ['life-sciences-legal', 1], ['it-analisi', 1], ['it-dati', 1], ['governo', 1], ['trasporti-impiegatizio', 2], ['contact-center', 1],
   ['servizio-clienti-post-vendita', 1], ['acquisti', 2], ['hr-amministrazione-e-payroll', 2], ['hr-talent-acquisition-formazione-e-sviluppo', 1]];
-const GI_OTHER: [string, number][] = [['lombardia', 5], ['piemonte', 3], ['veneto', 3], ['emilia-romagna', 3]];
+const GI_OTHER: [string, number][] = [['lombardia', 5], ['piemonte', 3], ['veneto', 3], ['emilia-romagna', 3], ['trentino-alto-adige', 1]];
 const giPages = (path: string, n: number) => Array.from({ length: n }, (_, i) => `https://www.gigroup.it/offerte-lavoro/${path}/${i ? `?npage=${i + 1}` : ''}`);
 
 const MP_WORDS = ['contabile', 'accountant', 'controller', 'financial-analyst', 'finance', 'credit', 'tesoreria', 'tax', 'audit', 'risk', 'compliance', 'business-analyst', 'data-analyst', 'back-office', 'corporate-finance', 'buyer', 'payroll', 'customer-service'];
@@ -123,6 +123,7 @@ export const SOURCE: Record<string, Source> = {
       ...MP_WORDS.flatMap(w => MP_REGIONS.map(r => `https://www.michaelpage.it/jobs/${w}/${r}`)),
       // A page holds 30 ads. Only these searches have more in Lombardy.
       ...['contabile', 'finance', 'back-office'].flatMap(w => [1, 2].map(n => `https://www.michaelpage.it/jobs/${w}/lombardia?page=${n}`)),
+      'https://www.michaelpage.it/jobs/trentino-alto-adige', // few ads, so one page holds them all
     ],
     read: b => [...new Set(b.match(/\/job-detail\/[^"?#\s]+\/ref\/jn-[\d-]+/g) ?? [])]
       .filter(p => matchRoles(p.split('/')[2]).length)
