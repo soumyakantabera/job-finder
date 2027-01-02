@@ -38,19 +38,22 @@ const giPages = (path: string, n: number) => Array.from({ length: n }, (_, i) =>
 const MP_WORDS = ['contabile', 'accountant', 'controller', 'financial-analyst', 'finance', 'credit', 'tesoreria', 'tax', 'audit', 'risk', 'compliance', 'business-analyst', 'data-analyst', 'back-office', 'corporate-finance', 'buyer', 'payroll', 'customer-service'];
 const MP_REGIONS = ['lombardia', 'piemonte', 'veneto', 'emilia-romagna'];
 
+/** Adecco and LHH end the address with town and province, e.g. contabile-nerviano-milano. True when that place is surely too far. */
+function farBySlug(slug: string): boolean {
+  const w = slug.split('-'), prov = [1, 2, 3].map(n => w.slice(-n).join(' ')).find(x => provinceOf(x));
+  if (!prov) return false;
+  if (FAR.has(provinceOf(prov)!)) return true;
+  const t = locateTail(w.slice(0, -prov.split(' ').length).join(' '), provinceOf(prov));
+  return !!t && !Object.keys(near(t.point)).length;
+}
+
 export const SOURCE: Record<string, Source> = {
   adecco: {
     pages: ['https://www.adecco.com/sitemap-jobs-italy-it.xml'],
     read: b => sitemap(b).flatMap(({ url, lastmod }) => {
       const [, , slug, id] = parts(url);
       if (!slug || !id || !matchRoles(slug).length) return [];
-      // The slug ends in the province, e.g. contabile-nerviano-milano
-      const w = slug.split('-'), prov = [1, 2, 3].map(n => w.slice(-n).join(' ')).find(x => provinceOf(x));
-      if (prov) {
-        if (FAR.has(provinceOf(prov)!)) return [];
-        const t = locateTail(w.slice(0, -prov.split(' ').length).join(' '), provinceOf(prov));
-        if (t && !Object.keys(near(t.point)).length) return [];
-      }
+      if (farBySlug(slug)) return [];
       return [{ id: `adecco:${id.toLowerCase()}`, url, lastmod }];
     }),
   },
@@ -79,6 +82,13 @@ export const SOURCE: Record<string, Source> = {
       const p = parts(url), id = p[p.length - 1];
       return lastmod >= since && /^\d+$/.test(id) && matchRoles(p[p.length - 2]).length ? [{ id: `manpower:${id}`, url, lastmod }] : [];
     }); },
+  },
+  lhh: {
+    pages: ['https://www.lhh.com/sitemap-jobs-italy-it.xml'],
+    read: b => sitemap(b).flatMap(({ url, lastmod }) => {
+      const [, , slug, id] = parts(url);
+      return slug && /^jn-[\d-]+$/.test(id ?? '') && matchRoles(slug).length && !farBySlug(slug) ? [{ id: `lhh:${id}`, url, lastmod }] : [];
+    }),
   },
   gigroup: {
     pages: [...GI.flatMap(([t, n]) => giPages(`${t}-ap`, n)), ...GI_OTHER.flatMap(([r, n]) => giPages(`altro-ap/${r}-re`, n))],

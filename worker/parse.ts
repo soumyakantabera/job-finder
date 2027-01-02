@@ -24,7 +24,7 @@ export function date(v: unknown): string | null {
 }
 
 const CONTRACT: [RegExp, string][] = [
-  [/^(temporary|somministrazione)/i, 'Temporary'], [/^(permanent|tempo indeterminato)/i, 'Permanent'], [/^tempo determinato/i, 'Fixed term'], [/^assunzione diretta/i, 'Direct hire'],
+  [/^(temporary|interim|somministrazione)/i, 'Temporary'], [/^(permanent|tempo indeterminato)/i, 'Permanent'], [/^tempo determinato/i, 'Fixed term'], [/^assunzione diretta/i, 'Direct hire'],
   [/^(intern|stage|tirocinio)/i, 'Internship'], [/^apprendistato/i, 'Apprenticeship'], [/^contractor/i, 'Contractor'], [/^part.?time/i, 'Part time'], [/^full.?time/i, 'Full time'], [/^(null|other|undefined)?$/i, ''],
 ];
 export function contract(v: unknown) {
@@ -87,6 +87,9 @@ export function giContract(html: string, text: string): string {
   return open ? 'Permanent' : /somministrazione/.test(c) ? 'Temporary' : fixed ? 'Fixed term' : '';
 }
 
+/** Some ads for work abroad carry an Italian province. */
+const ABROAD = /^(berlino|berlin|monaco di baviera|francoforte|amburgo|vienna|parigi|londra|lugano|chiasso|mendrisio|bellinzona|zurigo|ginevra|basilea|madrid|barcellona|lisbona|bruxelles|amsterdam|lussemburgo|dublino|varsavia|praga|budapest|dubai)\b/i;
+
 export function toJob(id: string, source: string, url: string, ad: any): { job: Job; text: string } {
   const title = tidy(plain(str(ad.title)));
   const loc = Array.isArray(ad.jobLocation) ? ad.jobLocation[0] : ad.jobLocation;
@@ -100,7 +103,7 @@ export function toJob(id: string, source: string, url: string, ad: any): { job: 
   const text = lines([body, ...extra.filter(x => x && !plain(body).includes(plain(x).slice(0, 60)))].join('<br>')).slice(0, 15_000);
   const shown = names[0] ?? '', posted = date(ad.datePosted), ends = date(ad.validThrough);
   return { text, job: {
-    id, source, url, title, company: '', roles: matchRoles(title),
+    id, source, url, title, company: '', roles: ABROAD.test(names[0] ?? '') ? [] : matchRoles(title),
     place: source === 'gigroup' ? shown.replace(/(?<=[\s'-])(?!(?:con|di|del|della|dei|sul|sulla|in|al|e|a|d)\b)\p{Ll}/gu, c => c.toUpperCase()) : shown === shown.toUpperCase() || shown === shown.toLowerCase() ? shown.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase()) : shown,
     lat: point?.lat ?? null, lon: point?.lon ?? null, approx: point?.approx ?? true, near: point ? near(point) : {},
     pay: pay(ad.baseSalary), contract: contract(ad.employmentType),

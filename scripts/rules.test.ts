@@ -183,3 +183,12 @@ test('Gi Group: list, 1970 closing date, town and contract', () => {
   assert.equal(giContract(c('Contratto a tempo indeterminato - in azienda'), ''), 'Permanent');
   assert.equal(giContract('', ''), '');
 });
+
+test('LHH: only Italian ads near the cities', () => {
+  const u = (s: string) => `<url><lastmod>2026-12-22T10:00:00Z</lastmod><loc>https://www.lhh.com/it-it/cerca-lavoro/${s}</loc></url>`;
+  assert.deepEqual(SOURCE.lhh.read(u('contabile-di-cantiere-milano-milano/jn-122026-1') + u('contabile-senior-roma-roma/jn-072026-2') + u('supply-chain-manager-mirandola-modena/jn-092026-3') + u('tecnico-di-laboratorio-legnago-verona/jn-122026-4') + u('contabile-firenze-firenze/jn-122026-5')).map(x => x.id), ['lhh:jn-122026-1', 'lhh:jn-092026-3']);
+});
+test('work abroad with an Italian province is left out', () => {
+  const job = (town: string) => toJob('lhh:1', 'lhh', 'https://x', { title: 'Controller', jobLocation: { address: { addressLocality: town, addressRegion: 'Torino' } } }).job.roles.length;
+  assert.equal(job('Berlino'), 0); assert.ok(job('Moncalieri') > 0);
+});

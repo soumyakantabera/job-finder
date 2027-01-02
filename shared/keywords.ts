@@ -94,7 +94,7 @@ export const CITIES = [
 
 export const SOURCES: Record<string, string> = {
   adecco: 'Adecco', randstad: 'Randstad', manpower: 'Manpower',
-  synergie: 'Synergie', gigroup: 'Gi Group', michaelpage: 'Michael Page', hays: 'Hays', jooble: 'Jooble', adzuna: 'Adzuna',
+  synergie: 'Synergie', gigroup: 'Gi Group', lhh: 'LHH', michaelpage: 'Michael Page', hays: 'Hays', jooble: 'Jooble', adzuna: 'Adzuna',
 };
 
 export type Stored = Omit<Job, 'firstSeen' | 'isNew' | 'closedOn' | 'mark' | 'markedOn' | 'run'>;

@@ -94,9 +94,9 @@ async function left(db: D1Database, run: number, keys: Keys) {
 async function finish(db: D1Database, run: number) {
   await queueAds(db);
   await db.batch([
-    // Jooble brought some Gi Group ads before Gi Group was read directly. The copy goes when the original is here, unless you marked it.
-    db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source='jooble' AND state='open' AND data->>'company' LIKE 'Gi Group%' AND id NOT IN (SELECT id FROM marks)
-      AND lower(data->>'title') IN (SELECT lower(data->>'title') FROM jobs WHERE source='gigroup' AND state='open')`).bind(now().slice(0, 10)),
+    // Jooble brought some of these ads before the agency was read directly. The copy goes when the original is here, unless you marked it.
+    ...[['gigroup', 'Gi Group%'], ['lhh', 'LHH%']].map(([source, name]) => db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source='jooble' AND state='open' AND data->>'company' LIKE ?2 AND id NOT IN (SELECT id FROM marks)
+      AND lower(data->>'title') IN (SELECT lower(data->>'title') FROM jobs WHERE source=?3 AND state='open')`).bind(now().slice(0, 10), name, source)),
     db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE state='open' AND closes < ?1`).bind(now().slice(0, 10)),
     db.prepare(`UPDATE runs SET finished=?2, added=(SELECT count(*) FROM jobs WHERE run=?1 AND data IS NOT NULL),
       closed=(SELECT count(*) FROM jobs WHERE state='closed' AND data IS NOT NULL AND closed_on >= substr(runs.started,1,10)) WHERE id=?1`).bind(run, now()),
