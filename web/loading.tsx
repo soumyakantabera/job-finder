@@ -1,4 +1,5 @@
-import type { Progress } from './data';
+import { useState } from 'react';
+import { store, type Progress } from './data';
 import { SOURCES } from '../shared/keywords';
 import { Icon } from './icon';
 
@@ -12,9 +13,12 @@ const done = (a: Agency) => a.listed && a.opened === a.total;
 const part = (a: Agency) => (done(a) ? 1 : a.listed ? .5 + .5 * (a.total ? a.opened / a.total : 1) : a.pages > 1 ? .5 * a.page / a.pages : 0);
 
 export function Refreshing({ p }: { p: Progress }) {
+  const [open, setOpen] = useState(store.get('sources') === 'open');
   const l = p.agencies ?? [], ready = l.filter(done).length, pct = p.did === 'Preparing your list' ? 99 : l.length ? Math.round(100 * l.reduce((n, a) => n + part(a), 0) / l.length) : 0, now = l.find(a => !done(a));
   const last = !l.length && p.did === 'Preparing your list', what = last ? 'Preparing your list…' : !l.length ? 'Starting…' : p.waiting && now ? `Waiting for ${SOURCES[now.source]}, it asked for a short pause` : now ? (now.listed ? `Checking ads from ${SOURCES[now.source]}, ${now.total - now.opened} left` : `Reading ${SOURCES[now.source]}${now.page ? `, page ${now.page} of ${now.pages}` : ''}`) : 'Finishing…';
-  return <section className="refreshing" aria-label="Refresh"><div><div className="loadhead"><span className="ring" aria-hidden="true" /><div><b role="status">{what}</b><span className="hint">{l.length ? `${ready} of ${l.length} sources done. ` : ''}You can keep using the site.</span></div><strong>{pct}%</strong></div>
-    <div className="track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Refresh progress"><i style={{ width: `${Math.max(3, pct)}%` }} /></div>
-    {l.length > 0 && <div className="agencies">{l.map(a => <span key={a.source} className={done(a) ? 'done' : a === now ? 'now' : ''}><Icon n={done(a) ? 'check' : 'refresh'} spin={a === now} /><b>{SOURCES[a.source]}</b>{done(a) ? (a.total ? `${a.total} checked` : 'nothing new') : ''}</span>)}</div>}</div></section>;
+  const toggle = () => { store.set('sources', open ? '' : 'open'); setOpen(!open); };
+  return <section className="refreshing" aria-label="Refresh"><div>
+    <div className="slim"><span className="ring" aria-hidden="true" /><b role="status">{what}</b>{l.length > 0 && <button className="drop-btn" aria-expanded={open} onClick={toggle}>{ready} of {l.length} sources<Icon n={open ? 'hide' : 'more'} /></button>}<strong>{pct}%</strong></div>
+    {open && l.length > 0 && <ul className="sources">{l.map(a => <li key={a.source} className={done(a) ? 'done' : a === now ? 'now' : ''}><Icon n={done(a) ? 'check' : 'refresh'} spin={a === now} /><b>{SOURCES[a.source]}</b><span>{done(a) ? (a.total ? `${a.total} checked` : 'nothing new') : a === now ? (a.listed ? `${a.total - a.opened} left` : 'reading the list') : a.listed ? `${a.total - a.opened} left` : 'waiting'}</span></li>)}</ul>}
+  </div><div className="track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Refresh progress"><i style={{ width: `${Math.max(3, pct)}%` }} /></div></section>;
 }

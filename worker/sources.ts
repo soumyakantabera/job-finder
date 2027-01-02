@@ -90,6 +90,18 @@ export const SOURCE: Record<string, Source> = {
       return slug && /^jn-[\d-]+$/.test(id ?? '') && matchRoles(slug).length && !farBySlug(slug) ? [{ id: `lhh:${id}`, url, lastmod }] : [];
     }),
   },
+  umana: {
+    pages: ['https://www.umana.it/jobs-sitemap.xml'],
+    read: b => sitemap(b).flatMap(({ url, lastmod }) => {
+      const [, , slug, id] = parts(url);
+      return /^\d+$/.test(id ?? '') && matchRoles(slug).length ? [{ id: `umana:${id}`, url, lastmod }] : [];
+    }),
+  },
+  axl: {
+    // The addresses do not show the job title, so every new ad is opened once. The pages are small.
+    pages: ['https://axl.spodshr.com/sitemap.xml'],
+    read: b => [...b.matchAll(/<loc>(https:\/\/axl\.spodshr\.com\/jobs\/\w+\/(\w+))<\/loc>/g)].map(m => ({ id: `axl:${m[2]}`, url: m[1], lastmod: '' })),
+  },
   gigroup: {
     pages: [...GI.flatMap(([t, n]) => giPages(`${t}-ap`, n)), ...GI_OTHER.flatMap(([r, n]) => giPages(`altro-ap/${r}-re`, n))],
     read: b => b.split('itemprop="url" href="').slice(1).flatMap(x => {

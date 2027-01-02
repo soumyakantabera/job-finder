@@ -10,7 +10,7 @@ export type Item = { job: Stored; text: string };
 export type Api = { ready(k: Keys): boolean; count: number; request(i: number, k: Keys): Request; read(body: string): Item[] };
 
 // These agencies are read directly, with the full ad, so their copies are left out.
-const DIRECT = /\b(adecco|randstad|manpower|synergie|michael page|hays|gi group|gigroup|lhh)\b/;
+const DIRECT = /\b(adecco|randstad|manpower|synergie|michael page|hays|gi group|gigroup|lhh|axl)\b|^umana\b/;
 
 function item(source: string, r: { id: string; title: string; company: string; place: string; province?: string; lat?: number; lon?: number; url: string; snippet: string; pay: string; contract: string; posted: string | null }): Item[] {
   const title = tidy(plain(r.title)), company = plain(r.company), roles = matchRoles(title);

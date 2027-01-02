@@ -95,7 +95,7 @@ async function finish(db: D1Database, run: number) {
   await queueAds(db);
   await db.batch([
     // Jooble brought some of these ads before the agency was read directly. The copy goes when the original is here, unless you marked it.
-    ...[['gigroup', 'Gi Group%'], ['lhh', 'LHH%']].map(([source, name]) => db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source='jooble' AND state='open' AND data->>'company' LIKE ?2 AND id NOT IN (SELECT id FROM marks)
+    ...[['gigroup', 'Gi Group%'], ['lhh', 'LHH%'], ['umana', 'Umana%'], ['axl', 'AxL%']].map(([source, name]) => db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE source='jooble' AND state='open' AND data->>'company' LIKE ?2 AND id NOT IN (SELECT id FROM marks)
       AND lower(data->>'title') IN (SELECT lower(data->>'title') FROM jobs WHERE source=?3 AND state='open')`).bind(now().slice(0, 10), name, source)),
     db.prepare(`UPDATE jobs SET state='closed', closed_on=?1 WHERE state='open' AND closes < ?1`).bind(now().slice(0, 10)),
     db.prepare(`UPDATE runs SET finished=?2, added=(SELECT count(*) FROM jobs WHERE run=?1 AND data IS NOT NULL),
@@ -196,7 +196,7 @@ async function openAds(db: D1Database, skip = ''): Promise<number> {
   const rows = (await db.prepare(
     `SELECT id, source, url FROM (SELECT j.*, row_number() OVER (PARTITION BY j.source ORDER BY j.tries, j.id DESC) n FROM jobs j
        LEFT JOIN feeds f ON f.source=j.source WHERE j.state='queued' AND j.source<>?1 AND (f.wait_until IS NULL OR f.wait_until<?2))
-     WHERE n<=?3 ORDER BY n LIMIT ?4`).bind(skip, now(), PER_AGENCY, ADS_PER_STEP).all<{ id: string; source: string; url: string }>()).results;
+     WHERE n<=CASE source WHEN 'axl' THEN 12 ELSE ?3 END ORDER BY n LIMIT ?4`).bind(skip, now(), PER_AGENCY, ADS_PER_STEP).all<{ id: string; source: string; url: string }>()).results;
   const save: D1PreparedStatement[] = [], today = now().slice(0, 10), stop = Date.now() + 25_000;
   /** Returns false when the site asks for a pause. */
   const one = async ({ id, source, url }: (typeof rows)[number]): Promise<boolean> => {

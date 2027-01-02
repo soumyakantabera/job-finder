@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchRoles, flags } from '../worker/match.ts';
 import { locate, near, locateTail } from '../worker/geo.ts';
-import { giContract, pay, date, plain, tidy, contract, toJob } from '../worker/parse.ts';
+import { giContract, readAd, pay, date, plain, tidy, contract, toJob } from '../worker/parse.ts';
 import { haysJob } from '../worker/steps.ts';
 
 test('titles find their role', () => {
@@ -176,7 +176,7 @@ test('Gi Group: list, 1970 closing date, town and contract', () => {
   const list = row('/offerte-lavoro-dettaglio/milano-contabile/1/', 'CONTABILE', 'Milano') + row('/offerte-lavoro-dettaglio/bari-contabile/2/', 'Contabile', 'Bari') + row('/offerte-lavoro-dettaglio/milano-saldatore/3/', 'Saldatore', 'Milano') + row('#', '', '');
   assert.deepEqual(SOURCE.gigroup.read(list).map(x => x.id), ['gigroup:1']);
   const { job } = toJob('gigroup:1', 'gigroup', 'https://x', { title: 'CONTABILE', datePosted: '28/12/2026', validThrough: '1970-04-01', jobLocation: { address: { addressLocality: 'Cernusco sul naviglio', addressRegion: 'Milano' } } });
-  assert.equal(job.closes, null); assert.equal(job.posted, '2026-12-28'); assert.equal(job.place, 'Cernusco sul Naviglio'); assert.ok('milano' in job.near);
+  assert.equal(job.closes, null); assert.equal(toJob('gigroup:1', 'gigroup', 'https://x', { title: 'Contabile', validThrough: '2026-07-11' }).job.closes, null); assert.equal(job.posted, '2026-12-28'); assert.equal(job.place, 'Cernusco sul Naviglio'); assert.ok('milano' in job.near);
   const c = (s: string) => `<span>Contratto:</span> <span><strong>${s}</strong></span>`;
   assert.equal(giContract(c('Contratto a tempo determinato - in somministrazione'), ''), 'Temporary');
   assert.equal(giContract(c('Contratto a tempo determinato - in azienda'), 'a tempo indeterminato'), '');
@@ -191,4 +191,10 @@ test('LHH: only Italian ads near the cities', () => {
 test('work abroad with an Italian province is left out', () => {
   const job = (town: string) => toJob('lhh:1', 'lhh', 'https://x', { title: 'Controller', jobLocation: { address: { addressLocality: town, addressRegion: 'Torino' } } }).job.roles.length;
   assert.equal(job('Berlino'), 0); assert.ok(job('Moncalieri') > 0);
+});
+test('Umana and AxL lists, and Umana\'s comment inside the ad', () => {
+  const u = (s: string) => `<url><loc>${s}</loc></url>`;
+  assert.deepEqual(SOURCE.umana.read(u('https://www.umana.it/per-le-persone/offerte-di-lavoro/impiegato-contabile/317450/') + u('https://www.umana.it/per-le-persone/offerte-di-lavoro/saldatore/3/')).map(x => x.id), ['umana:317450']);
+  assert.deepEqual(SOURCE.axl.read(u('https://axl.spodshr.com/jobs/0qsh/B3jV') + u('https://axl.spodshr.com/about')).map(x => x.id), ['axl:B3jV']);
+  assert.equal(readAd('<script type="application/ld+json">\n{ "@type": "JobPosting",\n  //"employmentType" : "X",\n "url": "https://a.it", "title": "Contabile" }</script>').title, 'Contabile');
 });

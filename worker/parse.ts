@@ -68,9 +68,9 @@ function* walk(o: any): Generator<any> {
 export function readAd(html: string): any | null {
   for (const m of html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
     if (!m[1].includes('JobPosting')) continue;
-    let d: unknown;
+    let d: unknown; const body = m[1].replace(/^\s*\/\/.*$/gm, ''); // Umana leaves a comment line inside
     // Some ads hold line breaks or stray backslashes that JSON does not allow.
-    try { d = JSON.parse(m[1]); } catch { try { d = JSON.parse(m[1].replace(/[\u0000-\u001f]+/g, ' ').replace(/\\(?:(["\\/bfnrt]|u[0-9a-f]{4})|)/gi, (x, ok) => (ok ? x : '\\\\'))); } catch { continue; } }
+    try { d = JSON.parse(body); } catch { try { d = JSON.parse(body.replace(/[\u0000-\u001f]+/g, ' ').replace(/\\(?:(["\\/bfnrt]|u[0-9a-f]{4})|)/gi, (x, ok) => (ok ? x : '\\\\'))); } catch { continue; } }
     for (const j of walk(d)) return j;
   }
   return null;
@@ -107,7 +107,7 @@ export function toJob(id: string, source: string, url: string, ad: any): { job: 
     place: source === 'gigroup' ? shown.replace(/(?<=[\s'-])(?!(?:con|di|del|della|dei|sul|sulla|in|al|e|a|d)\b)\p{Ll}/gu, c => c.toUpperCase()) : shown === shown.toUpperCase() || shown === shown.toLowerCase() ? shown.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase()) : shown,
     lat: point?.lat ?? null, lon: point?.lon ?? null, approx: point?.approx ?? true, near: point ? near(point) : {},
     pay: pay(ad.baseSalary), contract: contract(ad.employmentType),
-    posted, closes: ends && ends > '2020' ? ends : null, // Gi Group prints 1970 when there is no closing date
+    posted, closes: source === 'gigroup' ? null : ends, // Gi Group's closing dates are wrong: 1970, or earlier than the posting date
     ...flags(title, text),
   } };
 }
