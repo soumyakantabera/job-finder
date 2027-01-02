@@ -194,3 +194,11 @@ test('Umana and AxL lists, and Umana\'s comment inside the ad', () => {
   assert.deepEqual(SOURCE.axl.read(u('https://axl.spodshr.com/jobs/0qsh/B3jV') + u('https://axl.spodshr.com/about')).map(x => x.id), ['axl:B3jV']);
   assert.equal(readAd('<script type="application/ld+json">\n{ "@type": "JobPosting",\n  //"employmentType" : "X",\n "url": "https://a.it", "title": "Contabile" }</script>').title, 'Contabile');
 });
+import { fromMain, SMALL } from '../shared/keywords.ts';
+import { distance } from '../web/help.ts';
+test('small cities show the distance from a main city', () => {
+  const m = Object.fromEntries(SMALL.map(c => [c.id, `${fromMain(c).km} ${fromMain(c).city.name}`]));
+  assert.equal(m.como, '39 Milan'); assert.equal(m.treviso, '101 Verona'); assert.equal(m.modena, '37 Bologna');
+  const ad = (place: string) => { const p = locate([place])!; return distance({ place, lat: p.lat, lon: p.lon, approx: false, near: near(p) } as never); };
+  assert.equal(ad('Como'), '39 km from Milan'); assert.equal(ad('Milano'), ''); assert.match(ad('Padova'), /^\d+ km from Treviso, \d+ km from Verona$/); assert.match(ad('Monza'), /^\d+ km from Milan$/);
+});

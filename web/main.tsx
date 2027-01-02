@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { Component, useContext, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ARCHIVE_DAYS, CITIES, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type App, type Job } from '../shared/keywords';
+import { ARCHIVE_DAYS, CITIES, fromMain, MAIN, SMALL, CLEAR_DAYS, clearing, isInternship, periods, RADIUS_KM, ROLES, SOURCES, type App, type Job } from '../shared/keywords';
 import { blocks, LEVEL_NAME, TOOLS, VERSION } from '../shared/text';
 import { agencyReason, type Problem } from '../shared/errors';
 import { load, mark, reread, problems, sortNext, loadCvs, saveApp, ServerError, runAds, nextStep, refreshNow, store, texts, PREVIEW, WrongPasscode, type Data, type Progress } from './data';
@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icon';
 import { advise, readCv, slotName, SLOTS, type Advice, type Cv } from '../shared/cv';
 import { FACT_NAMES, TOPICS } from '../shared/topics';
 import { Ask, Brief, Late, Notes, Review, Stage } from './apply';
-import { brief, closest, day, expOf, inDays, inLocal, old, sameKey, SEEN, Site, STAGES, stageOf, time, toFollowUp, type Pending, type Seen } from './help';
+import { brief, closest, day, distance, expOf, inDays, inLocal, old, sameKey, SEEN, Site, STAGES, stageOf, time, toFollowUp, type Pending, type Seen } from './help';
 import { CvFlag, CvPanel, download as getCv, Profile } from './profile';
 import { Loading, Refreshing } from './loading';
 import { Today } from './today';
@@ -44,7 +44,7 @@ const QUICK = ['Remote or hybrid', 'Part time', 'Temporary cover'];
 const order: App['stage'][] = ['offer', 'interview', 'sent', 'rejected'];
 const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | null): void }) {
   const [text, setText] = useState<string | null>(null), [open, setOpen] = useState(false), [copied, setCopied] = useState('');
-  const cv = useContext(Site), mine = j.mark === 'applied', also = cv.also(j), c = closest(j), city = CITIES.find(x => x.id === c?.[0]);
+  const cv = useContext(Site), mine = j.mark === 'applied', also = cv.also(j), far = distance(j);
   const details = () => { setOpen(!open); if (text === null) texts([j.id]).then(t => setText(t[j.id] || ''), e => setText(`Could not load the text: ${e.message}`)); };
   const copy = () => navigator.clipboard.writeText(`${j.title}\n${SOURCES[j.source]}, ${j.place}\n${j.url}\n\n${text}`).then(() => setCopied('Copied'), () => setCopied('Copy blocked: select the text'));
   return (
@@ -54,7 +54,7 @@ const Row = memo(function Row({ j, set }: { j: Job; set(id: string, m: string | 
         {j.nlp?.exp === 'none' && !isInternship(j) && <span className="tag new">No experience needed</span>}{j.beginner && !isInternship(j) && <span className="tag new">Good for beginners</span>}{j.nlp?.exp === 'short' && !isInternship(j) && <span className="tag ok">Short experience</span>}{(j.years ?? 0) >= 1 && <span className={j.years! >= 2 ? 'tag warn' : 'tag'}>{j.years}+ {j.years === 1 ? 'year' : 'years'}</span>}{j.nlp?.exp === 'some' && <span className="tag">Experience asked</span>}{j.fluentItalian && <span className="tag warn">Strong Italian</span>}{j.senior && <span className="tag warn">Senior</span>}{j.protectedOnly && <span className="tag warn">L. 68/99 only</span>}
       </div>
       <div className="meta">
-        <b>{j.place || 'Place not clear'}</b>{city && c[1] > 0 && !j.place.startsWith(city.it) && <span>{j.approx ? 'about ' : ''}{c[1]} km from {city.name}</span>}
+        <b>{j.place || 'Place not clear'}</b>{far && <span>{far}</span>}
         {j.pay && <b>{j.pay}</b>}{j.company && <b>{j.company}</b>}<span>{SOURCES[j.source]}</span>{j.contract && !(isInternship(j) && j.contract === 'Internship') && <span>{j.contract}</span>}
         {j.posted && <span>posted {day(j.posted)}</span>}
         {mine && j.markedOn && <b>applied {day(j.markedOn)}{j.app?.cv && ` with ${slotName(j.app.cv)}`}</b>}{also.length > 0 && <span>also in {[...new Set(also.map(x => x.place))].filter(x => x !== j.place).slice(0, 4).join(', ') || 'a second ad'}</span>}
@@ -196,7 +196,7 @@ function App() {
     if (tab === 'best') return list.length ? [{ id: 'all', name: 'Best first', hint: 'junior jobs with little or no experience asked, no internships, no fluent Italian', icon: 'check', jobs: list, first: 30 }] : [];
     // An ad shows once: under its first ticked role, or its closest ticked city.
     const key = (j: Job) => group === 'role' ? j.roles.find(r => shownRoles.includes(r)) ?? j.roles[0] : group === 'city' ? Object.entries(j.near).filter(([c]) => mine || !cities.length || cities.includes(c)).sort((a, b) => a[1] - b[1])[0]?.[0] ?? '' : group === 'agency' ? j.source : 'all';
-    const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
+    const names: [string, string][] = group === 'role' ? ROLES.map(r => [r.id, r.name]) : group === 'city' ? [...CITIES.map(c => [c.id, fromMain(c).km ? `${c.name}, ${fromMain(c).km} km from ${fromMain(c).city.name}` : c.name] as [string, string]), ['', 'Place not clear']] : group === 'agency' ? Object.entries(SOURCES) : [['all', 'All ads']];
     return [...smart, ...names.map(([id, name]) => ({ id, name, jobs: list.filter(j => key(j) === id) })).filter(g => g.jobs.length)];
   }, [data, q, base, tab, cities, roles, agencies, hide, sort, group, skills, exps, sends, info]);
 
@@ -283,7 +283,7 @@ function App() {
       {!mine && tab !== 'today' && tab !== 'history' && tab !== 'profile' && <details className="side" open={matchMedia('(min-width:861px)').matches}><summary>Filters{picked.length > 0 && <span className="n">{picked.length}</span>}</summary>
         <p className="tip">Nothing ticked shows everything. Tick to see only those ads.</p>
         {tab !== 'indeed' && <Facet name={`Cities, ${RADIUS_KM} km around`} on={cities.length} clear={() => setCities([])}>
-          {CITIES.map(c => <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={size(here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near))}>{c.name}</Opt>)}</Facet>}
+          {[...MAIN, ...[...SMALL].sort((a, b) => fromMain(a).km - fromMain(b).km)].map(c => { const m = fromMain(c); return <Opt key={c.id} on={cities.includes(c.id)} flip={() => setCities(flip(cities, c.id))} n={size(here.filter(j => okRole(j) && okAgency(j) && okText(j) && c.id in j.near))}>{c.name}{m.km > 0 && <small>{m.km} km from {m.city.name}</small>}</Opt>; })}</Facet>}
         <Facet name="Roles" on={roles.length} clear={() => setRoles([])}>{fields(true)}</Facet>
         <Facet name="Other fields" hint="shown only when ticked">{fields(false)}</Facet>
         {tab !== 'indeed' && <>
@@ -335,7 +335,7 @@ function Indeed({ cities, roles }: { cities: string[]; roles: string[] }) {
   const link = (k: string) => `https://it.indeed.com/jobs?${new URLSearchParams({ q: k, l: city.it, radius: String(RADIUS_KM), fromage: '7', sort: 'date' })}`;
   return <>
     <p className="note">Indeed does not let other sites copy its ads. These links open the search on Indeed: {RADIUS_KM} km, last 7 days.</p>
-    <div className="bar"><select id="indeed-city" aria-label="City" value={pick} onChange={e => setPick(e.target.value)}>{CITIES.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+    <div className="bar"><select id="indeed-city" aria-label="City" value={pick} onChange={e => setPick(e.target.value)}>{CITIES.map(c => <option key={c.id} value={c.id}>{c.name}{fromMain(c).km > 0 && `, ${fromMain(c).km} km from ${fromMain(c).city.name}`}</option>)}</select></div>
     {ROLES.filter(r => roles.includes(r.id)).map(r => <section className="box" key={r.id}><header><h2>{r.name}</h2></header><div className="links">{r.search.map(k =>
       <a key={k} target="_blank" rel="noopener noreferrer" href={link(k)}>{k}</a>)}</div></section>)}
   </>;

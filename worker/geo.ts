@@ -1,5 +1,5 @@
 import places from './places.json';
-import { CITIES, RADIUS_KM } from '../shared/keywords.ts';
+import { CITIES, km, RADIUS_KM } from '../shared/keywords.ts';
 import { norm } from './match.ts';
 
 type Town = [string, number, number];
@@ -11,11 +11,6 @@ const lookup = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.h
 const ENGLISH: Record<string, string> = { milan: 'milano', turin: 'torino', mantua: 'mantova', genoa: 'genova', venice: 'venezia', padua: 'padova', rome: 'roma', florence: 'firenze', naples: 'napoli' };
 
 export type Point = { lat: number; lon: number; approx: boolean };
-
-export function km(aLat: number, aLon: number, bLat: number, bLon: number) {
-  const r = Math.PI / 180, x = Math.sin((bLat - aLat) * r / 2), y = Math.sin((bLon - aLon) * r / 2);
-  return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(aLat * r) * Math.cos(bLat * r) * y * y));
-}
 
 /** Towns within the radius, as city id -> km. Empty means too far. */
 export function near(p: { lat: number; lon: number }): Record<string, number> {

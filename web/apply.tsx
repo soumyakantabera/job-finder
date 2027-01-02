@@ -3,7 +3,7 @@ import { SLOTS, slotName } from '../shared/cv';
 import { SOURCES, type Job } from '../shared/keywords';
 import { blocks } from '../shared/text';
 import { texts } from './data';
-import { brief, closest, day, inDays, Site, STAGES, stageOf, toFollowUp, waiting } from './help';
+import { brief, day, distance, inDays, Site, STAGES, stageOf, toFollowUp, waiting } from './help';
 import { Icon } from './icon';
 import { CvFlag } from './profile';
 
@@ -35,7 +35,7 @@ export function Notes({ j, set }: { j: Job; set: Set }) {
     <div className="askacts"><button className="btn small" disabled={saved} onClick={() => site.track(j.id, { note })}>{saved ? 'Notes saved' : 'Save notes'}</button><button className="btn small" onClick={() => set(j.id, null)}><Icon n="undo" />I did not apply</button></div></section>;
 }
 
-const meta = (j: Job) => { const c = closest(j); return [j.company, j.place && `${j.place}${c && c[1] > 0 ? ` (${c[1]} km)` : ''}`, SOURCES[j.source], j.posted && `posted ${day(j.posted)}`].filter(Boolean).join(', '); };
+const meta = (j: Job) => { const far = distance(j); return [j.company, j.place && `${j.place}${far ? ` (${far})` : ''}`, SOURCES[j.source], j.posted && `posted ${day(j.posted)}`].filter(Boolean).join(', '); };
 
 /** One ad at a time. Keys: left skip, right save, Enter apply, down next, Z back. On a phone: swipe. */
 export function Review({ ids, find, set, close }: { ids: string[]; find(id: string): Job | undefined; set: Set; close(): void }) {

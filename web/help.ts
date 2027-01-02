@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import { advise, type Advice, type ReadCv } from '../shared/cv';
-import { ARCHIVE_DAYS, isInternship, type App, type Job } from '../shared/keywords';
+import { ARCHIVE_DAYS, CITIES, fromMain, isInternship, type App, type Job } from '../shared/keywords';
 import { EXP_NAME, LEVEL_NAME, type Exp } from '../shared/text';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -8,6 +8,14 @@ export const inLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}
 export const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return inLocal(d); };
 export const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 export const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** "10 km from Como, 35 km from Milan": the closest city, and for the small ones also the closest main city. */
+export function distance(j: Job): string {
+  if (j.lat === null || j.lon === null) return '';
+  const near = closest(j), c = CITIES.find(x => x.id === near?.[0]), main = fromMain({ lat: j.lat, lon: j.lon }), out: string[] = [];
+  if (c && near[1] > 0 && !j.place.startsWith(c.it)) out.push(`${near[1]} km from ${c.name}`);
+  if (main.city.id !== c?.id) out.push(`${main.km} km from ${main.city.name}`);
+  return out.length ? (j.approx ? 'about ' : '') + out.join(', ') : '';
+}
 export const closest = (j: Job) => Object.entries(j.near).sort((a, b) => a[1] - b[1])[0];
 const ago = (iso: string) => Math.round((Date.parse(`${inDays(0)}T12:00`) - Date.parse(`${iso.slice(0, 10)}T12:00`)) / 864e5);
 

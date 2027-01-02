@@ -101,6 +101,16 @@ export const CITIES = [
   { id: 'novara', name: 'Novara', it: 'Novara', lat: 45.446, lon: 8.622 },
   { id: 'alessandria', name: 'Alessandria', it: 'Alessandria', lat: 44.913, lon: 8.615 },
 ] as const;
+/** The first five are your main cities. The others are smaller and always show how far they are from a main one. */
+export const MAIN = CITIES.slice(0, 5), SMALL = CITIES.slice(5);
+export function km(aLat: number, aLon: number, bLat: number, bLon: number) {
+  const r = Math.PI / 180, x = Math.sin((bLat - aLat) * r / 2), y = Math.sin((bLon - aLon) * r / 2);
+  return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(aLat * r) * Math.cos(bLat * r) * y * y));
+}
+/** The closest main city and its distance in a straight line. */
+export function fromMain(p: { lat: number; lon: number }) {
+  return MAIN.map(c => ({ city: c, km: Math.round(km(c.lat, c.lon, p.lat, p.lon)) })).sort((a, b) => a.km - b.km)[0];
+}
 
 export const SOURCES: Record<string, string> = {
   adecco: 'Adecco', randstad: 'Randstad', manpower: 'Manpower',
